@@ -2314,6 +2314,57 @@ Aufwand S (< ½ Tag) / M (1–2 Tage) / L (> 2 Tage)
 
 ---
 
+#### REQ-HOM-136 — Symptom-Tracking (Zeitpunkt, Häufigkeit, Tagesbelastung)
+- **Kategorie:** Kernfunktionalität · **Priorität:** P2 · **Aufwand:** L
+- **Status: Offen — geplant (Spezifikation zur Abnahme)**, noch kein Branch-Code.
+  Konzept: `docs/superpowers/specs/2026-12-05-symptom-tracking-design.md`.
+- **ID-Wahl:** **136 ist die nächste freie ID** — vor der Anlage per
+  `grep -rn "REQ-HOM-136\|REQ-HOM-137"` über das Repo geprüft (0 Treffer). 135 ist
+  durch den Multi-Unit-Lese-Pfad belegt. Keine bestehende REQ wurde umnummeriert.
+- **Bezug:** `docs/IDEATION-VISION.md` §5.1 („Symptome/Schmerz, Krankheitsepisoden")
+  und §5.2 („Korrelationen"); baut auf **REQ-HOM-009** (Pro-Person-Areas),
+  **REQ-HOM-115** (Void/Restore/Audit), **REQ-HOM-120** (Rückdatieren),
+  **REQ-HOM-127** (Fehlerkatalog), **REQ-HOM-117** (i18n) und dem Katalog/Custom-Muster
+  aus **REQ-HOM-122/133** auf.
+- **Anforderung:** Pro Person lassen sich Symptome als **Punkt-Ereignisse** mit
+  Zeitpunkt erfassen: Symptom (kuratierter Katalog **plus** nutzerdefinierte eigene
+  Symptome), Intensität **0…10**, optionale Notiz. Erfassung über Panel-Tab, Karte,
+  Service (`health_o_mat/add_symptom`), Freitext-Parser und Entities (Select/Number/
+  Button/Text). Die „Gesamtleiste" besteht aus **Tagesbelastung** (Summe der
+  Intensitäten im Tracking-Tag), **7-Tage-Trend** (mit Mindestdaten-Schutz) und den
+  **gerade aktiven Symptomen**; hinzu kommt die **Häufigkeit** je Symptom (Episoden +
+  betroffene Tage der letzten 30 Tage). Korrelationen erfolgen **HA-nativ** über
+  Entities/Attribute (Langzeitstatistik) plus CSV-Dataset `symptoms` — **kein** eigener
+  Statistik-Motor und **keine** medizinische Klassifikation. Persistenz als
+  `symptom_entries[]` je Person mit Store-Schema **v6** (idempotenter Migrator,
+  additiv); Void/Restore/Audit über die bestehenden Maps (`kind: "symptoms"`).
+  Diagnostics bleiben **zählerbasiert** (keine Symptom-Keys, keine Notizen).
+- **Akzeptanzkriterien:**
+  - [ ] `symptom_entries[]` je Person mit `id`/`ts`/`created_at`/`symptom_key`/
+        `intensity`/`note`/`src`/`voided_*`; Schema v6 mit idempotentem Migrator
+        (v1–v5 laden unverändert).
+  - [ ] Katalog `SYMPTOMS` + `symptom_custom` (Slug-Kollisionen `_2`, `_3`;
+        `previous`-Vererbung), gemergt über `effective_symptoms`.
+  - [ ] Aggregation HA-frei: `symptom_day_load`, `symptom_trend` (Mindestdaten),
+        `symptom_active` (`intensity: 0` beendet), `symptom_frequency`.
+  - [ ] Entities: Tagesbelastung, aktive Symptome, Trend, Häufigkeit, letztes Symptom
+        plus Select/Number/Button/Text — **keine** Entity je Symptom.
+  - [ ] Bereich `symptoms` in `areas.py` (fehlender Schlüssel = aktiv, wie REQ-HOM-009).
+  - [ ] Service `add_symptom` + `remove_last_symptom`, WS-Kommandos, `panel_data`-Block
+        additiv, History/Void/Restore mit `kind: "symptoms"`.
+  - [ ] Freitext-Parser (Katalog/Custom, Umlaut-tolerant, 0 beendet, Ambiguität →
+        Fehler ohne Schreiben).
+  - [ ] Backup/Restore inkl. `symptom_entries` und `symptom_custom`; Diagnostics nur
+        Zähler; CSV-Dataset `symptoms`.
+  - [ ] i18n de/en vollständig (Entities, States, Services, neue Fehlercodes,
+        Panel-Keys) inkl. Paritätstest.
+  - [ ] Frontend: Panel-Tab (Position nach Wohlbefinden), Gesamtleiste, Karten-Flags
+        mit additiven Defaults; Mirror-Pinning-Test `SYMPTOMS` ↔ JS.
+- **Offene Punkte:** siehe §13 der Spezifikation (O1–O5: `intensity: 0`-Semantik,
+  Default-Intensität, Quick-Buttons je Symptom, eigene Retention, Notiz-Cap).
+
+---
+
 ## 3. Mapping Funde → Anforderungen
 
 | Fund | Schwere | REQ (Fix) | Vollständige Lösung |
@@ -2335,6 +2386,8 @@ Aufwand S (< ½ Tag) / M (1–2 Tage) / L (> 2 Tage)
 
 | Datum | Änderung |
 |---|---|
+| 2026-12-05 | **REQ-HOM-136 neu angelegt — Symptom-Tracking (Zeitpunkt, Häufigkeit, Tagesbelastung)** (Spezifikation `docs/superpowers/specs/2026-12-05-symptom-tracking-design.md`, Status ENTWURF/zur Abnahme): Symptome als Punkt-Ereignisse mit Zeitstempel, Intensität 0–10 und optionaler Notiz; Katalog `SYMPTOMS` (16 Einträge) plus nutzerdefinierte Symptome; Gesamtleiste aus Tagesbelastung, 7-Tage-Trend (Mindestdaten-Schutz) und aktiven Symptomen; Häufigkeit je Symptom (Episoden + betroffene Tage/30 Tage); Korrelation HA-nativ über Entities/Attribute und CSV-Dataset `symptoms`, kein eigener Statistik-Motor, keine medizinische Klassifikation. Persistenz `symptom_entries[]` je Person, Store-Schema **v6** (idempotenter Migrator, additiv), Void/Restore/Audit über die bestehenden Maps (`kind: "symptoms"`), neuer Bereich `symptoms` in `areas.py`. **Kein Code, kein Release** — reine Anforderungs-/Design-Dokumentation. |
+| 2026-12-05 | **Hotfix `0.23.1` — Frontend-Cache-Buster des 0.23.0-Releases** (Branch `fix/release-0.23.0-cache-buster`, Commit `4f2ca54`): `manifest.version` stand auf `0.23.0`, während alle Panel-/Karten-Module weiterhin `?v=0.22.1`, `PANEL_VERSION` und `CARD_VERSION` = `0.22.1` deklarierten — der Browser lieferte nach dem Update die gecachten Alt-Module aus, die 0.23.0-Änderungen waren unsichtbar. Cache-Buster und Versionskonstanten sind jetzt gemeinsam auf `0.23.1` (mit `manifest.version`), die beiden Guard-Tests `test_every_version_query_matches_manifest_version` und `test_js_version_constants_match_manifest_version` sind wieder grün. Zusätzlich die fehlende 0.23.0-Release-Dokumentation nachgezogen (`CHANGELOG.md`, `docs/RELEASE-NOTES-0.23.0.md`, `docs/RELEASE-NOTES-0.23.1.md`). **Belege:** `pytest -q` → **1943 passed, 2 skipped**, `ruff check .` + `ruff format --check .` clean. Keine Entity-/Schema-/Migrationsänderung. |
 | 2026-11-20 | **REQ-HOM-135 neu angelegt — Produktiver Multi-Unit-Lese-Pfad für Laborwerte** (Branch `feat/lab-multiunit-validation-hardening`, Konzept `docs/concept-multi-unit-conversion-plan.md` §3 Schritt 4/§6): neues WS-Kommando `health_o_mat/get_lab_value` (`ws_api.py::websocket_get_lab_value`) liest den kanonischen Laborwert und rechnet ihn on-read in eine angeforderte/aufgelöste Zieleinheit um — widerruft für diesen Scope das in REQ-HOM-134 dokumentierte Nicht-Ziel „kein Produktionsaufrufer"/„keine neuen WS-Kommandos". Eigene REQ statt Amendment, da eine neue, eigenständige Nutzerfähigkeit (gezieltes Zurücklesen in Ziel-Einheit) entsteht. Store/Sensor/Entity-Menge bleiben kanonisch unverändert, kein Schema-/Versions-Bump. **Belege:** `tests/test_ws_api.py` Abschnitt „`get_lab_value` (Multi-Unit-Lese-Pfad, Schritt 4)", 7 Tests grün. **Kein Release/Tag** — `manifest.json` bleibt `0.22.1`. Keine Code-/Teständerung in diesem Schritt (reine REQ-Dokumentation). |
 | 2026-11-04 | **Release `0.21.0` veröffentlicht** (Tag `v0.21.0`, `manifest.json` = `0.21.0`, echtes GitHub-Release — nicht Draft/Pre-Release, `main` @ `640c94d`). **Die Zwischenversionen `0.19.1` und `0.20.0` wurden bewusst übersprungen und in `0.21.0` gebündelt.** Enthalten: **REQ-HOM-010** (Mess-Notiz-Eingabe), **REQ-HOM-006** (vierter Blueprint `goal_reached` + Blueprint-E2E), **REQ-HOM-127** (Fehlercode-/i18n-Vertrag) sowie die Fixes und die **WP-B-E2E-Abdeckung**. **Neue E2E-Dateien** (alle grün, E2E-Suite `tests_e2e/` → **73 Tests**): `tests_e2e/e2e_helpers.py` (gemeinsame Helfer), `test_config_migration_e2e.py` (REQ-HOM-101 AK4: Legacy-Entry + Quick-Drink nach Reload), `test_diagnostics_e2e.py` (REQ-HOM-105: Admin 200, Nicht-Admin abgewiesen), `test_input_persistence_e2e.py` (REQ-HOM-104: Neustart) und `test_i18n_e2e.py` (REQ-HOM-127: Rendering). Damit **abgehakt:** REQ-HOM-101 AK4, REQ-HOM-104 und REQ-HOM-105. **REQ-HOM-130 (HACS-Update-Test) bleibt offen/teilweise:** die HACS-Mechanik ist weiterhin **nicht verifiziert** (manuelle Betreiber-Prozedur in `docs/PLAN-AUDIT-2026-11-03.md` §WP-E, kein automatisierter Beleg). Keine Code-/Teständerung in diesem Schritt. |
 | 2026-11-03 | **REQ-HOM-127 umgesetzt — Fehlercode-/i18n-Vertrag für bestehende Services und WS-Pfade** (Branch `feat/127-error-contract-impl`; Konzept `docs/superpowers/specs/2026-11-03-error-contract-design.md`, Plan `docs/superpowers/plans/2026-11-03-error-contract.md`): zentraler **35-Code-Katalog** `errors.ERROR_SPECS` (HA-frei in `logic.py`, `params`/`template`/`row_template`, `RAW_ECHO_CODES`) mit HA-Projektion ausschließlich in `errors.py` (`validation_error`, `send_ws_error`, `relay_error`; Invariante `code == translation_key`); **29 Service-** und **32 WS-Fehlerstellen** von Prosa/`send_error` auf den Katalog migriert; **4 Relais-Stellen** (`export_failed`, `backup_failed`, `import_failed`, `restore_failed`) reichen `translation_domain`/`translation_key`/`translation_placeholders` durch; **35 `exceptions`-Übersetzungen** in `strings.json`/`translations/de.json`/`translations/en.json` mit identischen Platzhalter-Sets; **Batch-Envelope unverändert** `{code, params, message}` **ohne** `translation_*` (Lokalisierung clientseitig aus `code` + `params`); Frontend löst ausschließlich **per Code** auf (`translation_key || code`, dann `translation_placeholders || params`, Unknown-Code-Fallback auf `message`, dann Code), ergänzter Key `ui_panel_lab_report_row_hint`. **Belege:** `pytest -q` → **1865 passed**, `ruff check .` clean, `compileall` OK; E2E `tests_e2e/` → **73 passed** auf dem Compose-Stack (8124), inkl. lokalisierter Darstellung de/en, Unknown-Code-Fallback und Batch-Envelope ohne `translation_*`. **Kein Release/Tag** — `0.21.0` ist geplant, aber nicht geschnitten. |
