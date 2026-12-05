@@ -1303,6 +1303,13 @@ def symptom_active(
         intensity = _intensity(item)
         if intensity <= 0:
             continue
+        # A timestamp beyond "now + tolerance" is not "active since", it is a
+        # data error: `now - ts` is negative, so the expiry test below would
+        # pass and the symptom would count as active BEFORE it happened. The
+        # write paths reject such values (ENTRY_TS_FUTURE_TOLERANCE), but an
+        # imported/restored backup bypasses them.
+        if ts > now + ENTRY_TS_FUTURE_TOLERANCE:
+            continue
         if now - ts > window:
             continue
         active.append(
@@ -1346,7 +1353,13 @@ def symptom_frequency(
             continue
         bucket = result.setdefault(key, {"episodes": 0, "days": set()})
         bucket["episodes"] += 1
-        bucket["days"].add(ts.date())
+        # Group by the LOCAL calendar day of the reader, not by `ts.date()`:
+        # `ts.date()` keeps the offset the entry was WRITTEN with, so the same
+        # local day counted twice when one entry used "…Z" and another
+        # "…+01:00" (e.g. 23:30Z and 00:30+01:00 are both 00:30 local). Two
+        # episodes on one day would be reported as two distinct days.
+        local_ts = ts.astimezone(now.tzinfo) if now.tzinfo is not None else ts
+        bucket["days"].add(local_ts.date())
     return {
         key: {"episodes": bucket["episodes"], "days": len(bucket["days"])}
         for key, bucket in result.items()
