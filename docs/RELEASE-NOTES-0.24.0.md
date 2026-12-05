@@ -114,11 +114,27 @@ Symptome werden **gezählt und gewichtet**, nicht interpretiert. Es gibt keine
 Klassifikation, keinen Schweregrad und keine Empfehlung. Der Hinweis steht im
 Symptom-Tab und ist in der Admin-Maske abschaltbar.
 
+## Behoben während der Verifikation
+
+Zwei Fehler, die erst im echten E2E-Lauf gegen Home Assistant sichtbar wurden
+(Unit- und Markup-Tests konnten sie nicht sehen) und vor diesem Release behoben
+sind:
+
+- **Panel-Symptom-Tab schrieb nichts.** Die WebSocket-Kommandos
+  `add_symptom`, `add_symptom_text` und `undo_symptom` fehlten in der geteilten
+  Kommando-Map des Panels; gesendet wurde `type: undefined`. Der Tab rendert
+  vollständig, aber „Melden"/„Beendet" liefen ins Leere. Ein Guard-Test prüft
+  jetzt jedes benutzte `WS.<key>` gegen die Definition.
+- **Restore scheiterte an nicht ausgewählten Personen.** Der `persons`-Filter
+  griff erst nach der Personen-Auflösung; eine fremde, mehrdeutige Person im
+  Backup ließ den ganzen Plan scheitern, obwohl sie nicht ausgewählt war.
+
 ## Verifikation
 
 | Prüfung | Ergebnis |
 |---|---|
-| Unit-/JS-Tests (`pytest`) | **2039 passed, 2 skipped** |
+| Unit-/JS-Tests (`pytest`) | **2069 passed, 2 skipped** |
+| E2E (Playwright gegen echtes HA 2026.9.1) | **87 passed, 2 skipped** |
 | `ruff check` / `ruff format --check` | clean |
 | Migrationskette | v1 → v6 und v5 → v6 idempotent |
 
