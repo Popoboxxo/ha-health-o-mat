@@ -1033,6 +1033,17 @@ export function symptomsTab(panel, data, entryId) {
       ${formError}
     </form>`;
 
+  /* Freitext (REQ-HOM-136): derselbe Kanal wie die Text-Entity, aber direkt im
+   * Panel — Muster des Getränke-Tabs (`data-form` + `_submitSymptomFreeText`). */
+  const freeText = `<form class="freetext" data-form="symptom-freetext">
+      <input type="text" data-field="symptom-text" placeholder="${escapeHtml(
+        t("ui_panel_symptom_freetext_placeholder", "z. B. Kopfschmerzen 7")
+      )}"
+        enterkeyhint="done" autocomplete="off" />
+      <button class="btn" type="submit"${disabled}>${escapeHtml(
+        t("ui_panel_symptom_freetext_submit", "Buchen")
+      )}</button>
+    </form>`;
   const hint = symptoms.hide_disclaimer === true
     ? ""
     : `<div class="muted small">${escapeHtml(
@@ -1053,6 +1064,12 @@ export function symptomsTab(panel, data, entryId) {
       ${symptomActiveList(panel, data)}
     </div>
     ${form}
+    <div class="card">
+      <div class="muted">${escapeHtml(
+        t("ui_panel_symptom_freetext_hint", "Oder als Freitext")
+      )}</div>
+      ${freeText}
+    </div>
     <div class="card">
       <div class="card-title">${escapeHtml(
         t("ui_panel_symptom_frequency_title", "Häufigkeit (30 Tage)")

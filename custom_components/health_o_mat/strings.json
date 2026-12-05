@@ -1235,7 +1235,10 @@
     "ui_panel_val_symptom_hours": "Symptom activity window: a whole number between {min} and {max} hours.",
     "ui_admin_symptom_custom_empty": "No custom symptoms yet.",
     "ui_admin_symptom_custom_icon": "Icon",
-    "ui_admin_symptom_hide_disclaimer": "Hide the medical note in the symptom tab"
+    "ui_admin_symptom_hide_disclaimer": "Hide the medical note in the symptom tab",
+    "ui_panel_symptom_freetext_hint": "Or as free text",
+    "ui_panel_symptom_freetext_placeholder": "e.g. headache 7",
+    "ui_panel_symptom_freetext_submit": "Log"
   },
   "exceptions": {
     "no_person_configured": {

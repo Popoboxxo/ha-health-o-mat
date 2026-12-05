@@ -280,7 +280,11 @@ registriert ein Reload den Service nicht.
 `person_not_found`, `person_ambiguous`, `no_person_configured`. **Neue Codes** werden
 katalogisiert (Code = `translation_key`, de/en-Texte, `params`), nie als Prosa.
 
-### 5.2 Freitext-Parser (`symptom_parser.py`, HA-frei)
+### 5.2 Freitext-Parser (`symptom_parser.py`, HA-frei) — auch im Panel
+
+Der Parser läuft **serverseitig**; das Panel schickt den Rohtext über
+`health_o_mat/add_symptom_text`. Ein zweiter Parser im Frontend würde still
+auseinanderdriften (dieselbe Begründung wie bei den Labor-Einheiten).
 
 Analog `parser.py` für Getränke. Grammatik: `<symptom> [<intensität>] [notiz]`.
 
@@ -308,7 +312,9 @@ Defekt).
 
 ### 5.3 WS-Kommandos
 
-- `health_o_mat/add_symptom` (Panel/Karte)
+- `health_o_mat/add_symptom` (Panel/Karte, strukturiert)
+- `health_o_mat/add_symptom_text` (Panel-Freitext — der Server parst mit
+  `symptom_parser`, damit es **eine** Grammatik gibt)
 - `health_o_mat/undo_symptom`
 - `health_o_mat/void_entry` / `restore_entry` / `list_history` mit
   `kind: "symptoms"` — **additiv** über die bestehenden Maps

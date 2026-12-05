@@ -1,0 +1,1503 @@
+{
+  "format": "health_o_mat_backup",
+  "version": 3,
+  "schema": 6,
+  "created": "2026-12-05T19:46:58.816760+00:00",
+  "persons": {
+    "01M93VH55JG8KSCAT60AGAS6PN": "E2E-Deep",
+    "01M93VH5RY446CWEJH3G3NCENA": "E2E-Tab",
+    "01M93VWYPARYGTB4FAC9ZFP1XN": "E2E-Reload",
+    "01M93VX0E1QJ1JX9KA140P9C6J": "E2E-Diag",
+    "01M93VX17RSFXFD521HFCG0WQW": "E2E-DiagGate",
+    "01M93VX263X3JY85NH5GP60RF4": "E2E-DiagUnits",
+    "01M93VX3ZC7R70QK20Y3AQEM12": "E2E-DiagUnitsLegacy",
+    "01M93VX54NM6SQXNAV9DWVT2D6": "E2E-EntityIds",
+    "01M93VXFT6J3Z96S6R1YCGKY61": "E2E-NoteFlow",
+    "01M93VXGNZVZAC0P54FD463B1H": "E2E-NoteState",
+    "01M93VXH9PBX4SAX1X0CC7ET3W": "E2E-NoteSave",
+    "01M93VXHV7RWDYFGJSR1Z7G60Q": "E2E-NoteService",
+    "01M93VXJP8P8C7VJEZ02X6GQP8": "E2E-NoteExplicit",
+    "01M93VXK6X5YPMB8RZP04H35NZ": "E2E-NoteCsv",
+    "01M93VXKQKYCCY957SA6PCF4E5": "E2E-NoteToggle"
+  },
+  "counts": {
+    "01M93VH55JG8KSCAT60AGAS6PN": {
+      "drinks": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "readings": {
+        "total": 1,
+        "active": 1,
+        "voided": 0
+      },
+      "wellbeing": {
+        "total": 6,
+        "active": 6,
+        "voided": 0
+      },
+      "lab_readings": {
+        "total": 8,
+        "active": 8,
+        "voided": 0
+      },
+      "symptom_entries": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      }
+    },
+    "01M93VH5RY446CWEJH3G3NCENA": {
+      "drinks": {
+        "total": 1,
+        "active": 1,
+        "voided": 0
+      },
+      "readings": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "wellbeing": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "lab_readings": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "symptom_entries": {
+        "total": 7,
+        "active": 6,
+        "voided": 1
+      }
+    },
+    "01M93VWYPARYGTB4FAC9ZFP1XN": {
+      "drinks": {
+        "total": 1,
+        "active": 1,
+        "voided": 0
+      },
+      "readings": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "wellbeing": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "lab_readings": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "symptom_entries": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      }
+    },
+    "01M93VX0E1QJ1JX9KA140P9C6J": {
+      "drinks": {
+        "total": 1,
+        "active": 1,
+        "voided": 0
+      },
+      "readings": {
+        "total": 1,
+        "active": 1,
+        "voided": 0
+      },
+      "wellbeing": {
+        "total": 1,
+        "active": 1,
+        "voided": 0
+      },
+      "lab_readings": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "symptom_entries": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      }
+    },
+    "01M93VX17RSFXFD521HFCG0WQW": {
+      "drinks": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "readings": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "wellbeing": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "lab_readings": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "symptom_entries": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      }
+    },
+    "01M93VX263X3JY85NH5GP60RF4": {
+      "drinks": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "readings": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "wellbeing": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "lab_readings": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "symptom_entries": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      }
+    },
+    "01M93VX3ZC7R70QK20Y3AQEM12": {
+      "drinks": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "readings": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "wellbeing": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "lab_readings": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "symptom_entries": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      }
+    },
+    "01M93VX54NM6SQXNAV9DWVT2D6": {
+      "drinks": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "readings": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "wellbeing": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "lab_readings": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "symptom_entries": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      }
+    },
+    "01M93VXFT6J3Z96S6R1YCGKY61": {
+      "drinks": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "readings": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "wellbeing": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "lab_readings": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "symptom_entries": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      }
+    },
+    "01M93VXGNZVZAC0P54FD463B1H": {
+      "drinks": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "readings": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "wellbeing": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "lab_readings": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "symptom_entries": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      }
+    },
+    "01M93VXH9PBX4SAX1X0CC7ET3W": {
+      "drinks": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "readings": {
+        "total": 2,
+        "active": 2,
+        "voided": 0
+      },
+      "wellbeing": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "lab_readings": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "symptom_entries": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      }
+    },
+    "01M93VXHV7RWDYFGJSR1Z7G60Q": {
+      "drinks": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "readings": {
+        "total": 1,
+        "active": 1,
+        "voided": 0
+      },
+      "wellbeing": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "lab_readings": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "symptom_entries": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      }
+    },
+    "01M93VXJP8P8C7VJEZ02X6GQP8": {
+      "drinks": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "readings": {
+        "total": 1,
+        "active": 1,
+        "voided": 0
+      },
+      "wellbeing": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "lab_readings": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "symptom_entries": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      }
+    },
+    "01M93VXK6X5YPMB8RZP04H35NZ": {
+      "drinks": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "readings": {
+        "total": 1,
+        "active": 1,
+        "voided": 0
+      },
+      "wellbeing": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "lab_readings": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "symptom_entries": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      }
+    },
+    "01M93VXKQKYCCY957SA6PCF4E5": {
+      "drinks": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "readings": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "wellbeing": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "lab_readings": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      },
+      "symptom_entries": {
+        "total": 0,
+        "active": 0,
+        "voided": 0
+      }
+    }
+  },
+  "entries": {
+    "01M93VH55JG8KSCAT60AGAS6PN": {
+      "person": "E2E-Deep",
+      "drinks": [],
+      "readings": [
+        {
+          "id": "d3ec30cd-fe70-48f6-8c18-a30ae6a72288",
+          "ts": "2026-12-05T19:43:09.322442+00:00",
+          "sys": 137,
+          "dia": 86,
+          "pulse": 63,
+          "note": "card-e2e-e767135eaa",
+          "src": "service",
+          "created_at": "2026-12-05T19:43:09.322442+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        }
+      ],
+      "total_ml_lifetime": 0,
+      "inputs": {},
+      "archived_counts": {
+        "drinks": 0,
+        "readings": 0
+      },
+      "wellbeing_entries": [
+        {
+          "id": "fbc09f50-9c66-40f1-aaff-12889f023724",
+          "ts": "2026-12-05T19:43:14.487412+00:00",
+          "key": "bad",
+          "created_at": "2026-12-05T19:43:14.487412+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        },
+        {
+          "id": "1e366988-a430-42de-9056-022c3987fe2a",
+          "ts": "2026-12-05T19:43:16.301065+00:00",
+          "key": "good",
+          "created_at": "2026-12-05T19:43:16.301065+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        },
+        {
+          "id": "a79c54ea-5d65-4907-833b-f2f4d5e66c58",
+          "ts": "2026-12-05T19:46:21.212570+00:00",
+          "key": "bad",
+          "created_at": "2026-12-05T19:46:21.212570+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        },
+        {
+          "id": "2be96c16-ef96-4936-b6ea-86db7c3ec33d",
+          "ts": "2026-12-05T19:46:24.574865+00:00",
+          "key": "good",
+          "created_at": "2026-12-05T19:46:24.574865+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        },
+        {
+          "id": "e03115df-85ac-448e-9e3d-6c83c63cb8d5",
+          "ts": "2026-12-05T19:46:28.360174+00:00",
+          "key": "bad",
+          "created_at": "2026-12-05T19:46:28.360174+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        },
+        {
+          "id": "78af8735-5510-4354-8d51-7603e70e8d39",
+          "ts": "2026-12-05T19:46:34.773792+00:00",
+          "key": "good",
+          "created_at": "2026-12-05T19:46:34.773792+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        }
+      ],
+      "audit_log": [
+        {
+          "id": "492ca5d2-de6d-48b2-9112-4a094d510f76",
+          "ts": "2026-12-05T19:43:09.322609+00:00",
+          "action": "reading_added",
+          "kind": "readings",
+          "target_id": "d3ec30cd-fe70-48f6-8c18-a30ae6a72288",
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {
+            "src": "service"
+          }
+        },
+        {
+          "id": "5c2370fb-d83d-4086-b116-815122008a50",
+          "ts": "2026-12-05T19:43:14.487626+00:00",
+          "action": "wellbeing_added",
+          "kind": "wellbeing",
+          "target_id": "fbc09f50-9c66-40f1-aaff-12889f023724",
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {}
+        },
+        {
+          "id": "5a977a3b-1b19-42d2-be42-a45b45b485fe",
+          "ts": "2026-12-05T19:43:16.301368+00:00",
+          "action": "wellbeing_added",
+          "kind": "wellbeing",
+          "target_id": "1e366988-a430-42de-9056-022c3987fe2a",
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {}
+        },
+        {
+          "id": "4bf79a1b-d69a-48f5-8b11-22888c75a1b9",
+          "ts": "2026-12-05T19:44:01.745059+00:00",
+          "action": "lab_value_added",
+          "kind": "lab_readings",
+          "target_id": "4011748c-264d-4669-b3c6-d6135879eba1",
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {
+            "marker_key": "e2e_marker_e419ebd0"
+          }
+        },
+        {
+          "id": "8f46eac6-a24b-4723-b88e-b0ab3161a260",
+          "ts": "2026-12-05T19:44:03.246531+00:00",
+          "action": "lab_value_added",
+          "kind": "lab_readings",
+          "target_id": "b7d02ed1-7a78-44e0-9282-5f8ad57b2cc7",
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {
+            "marker_key": "alt"
+          }
+        },
+        {
+          "id": "80dd5f48-f221-4111-b885-0e1f8dc87499",
+          "ts": "2026-12-05T19:44:24.989229+00:00",
+          "action": "lab_values_added",
+          "kind": "lab_readings",
+          "target_id": null,
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {
+            "count": 2,
+            "marker_keys": [
+              "alt",
+              "crp"
+            ],
+            "reading_ids": [
+              "9915abf8-7d34-4a30-a46e-673577be2aee",
+              "9d4e3ce3-86fb-4edf-abd0-d280b7462eb6"
+            ],
+            "created_at": "2026-12-05T19:44:24.988366+00:00"
+          }
+        },
+        {
+          "id": "af1fdf53-afe3-405f-affd-0a1a12ffddf9",
+          "ts": "2026-12-05T19:45:05.079400+00:00",
+          "action": "lab_value_added",
+          "kind": "lab_readings",
+          "target_id": "e02d24a0-9a63-45b1-9606-3585d2ffca35",
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {
+            "marker_key": "creatinine"
+          }
+        },
+        {
+          "id": "8dc80e51-870b-4403-871b-6aea6a79c74f",
+          "ts": "2026-12-05T19:45:12.240752+00:00",
+          "action": "lab_value_added",
+          "kind": "lab_readings",
+          "target_id": "608825c1-8802-4c74-9076-e18ea67c7518",
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {
+            "marker_key": "creatinine"
+          }
+        },
+        {
+          "id": "0c9eb92b-946f-4c7c-a674-669c596e84a2",
+          "ts": "2026-12-05T19:45:12.273749+00:00",
+          "action": "lab_value_added",
+          "kind": "lab_readings",
+          "target_id": "df4dc8a6-624d-4eba-93b2-fcb08e671b34",
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {
+            "marker_key": "creatinine"
+          }
+        },
+        {
+          "id": "a26b27d9-a7af-4247-bd05-de752c424d32",
+          "ts": "2026-12-05T19:46:21.212762+00:00",
+          "action": "wellbeing_added",
+          "kind": "wellbeing",
+          "target_id": "a79c54ea-5d65-4907-833b-f2f4d5e66c58",
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {}
+        },
+        {
+          "id": "13f0972f-f0c1-4f46-a7d2-3da910a33daf",
+          "ts": "2026-12-05T19:46:24.575167+00:00",
+          "action": "wellbeing_added",
+          "kind": "wellbeing",
+          "target_id": "2be96c16-ef96-4936-b6ea-86db7c3ec33d",
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {}
+        },
+        {
+          "id": "9c2cc557-2851-4c2d-a567-f89bd3be3a15",
+          "ts": "2026-12-05T19:46:28.360426+00:00",
+          "action": "wellbeing_added",
+          "kind": "wellbeing",
+          "target_id": "e03115df-85ac-448e-9e3d-6c83c63cb8d5",
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {}
+        },
+        {
+          "id": "c400b032-6a32-43be-a096-8bb9c4fd9f8e",
+          "ts": "2026-12-05T19:46:34.774072+00:00",
+          "action": "wellbeing_added",
+          "kind": "wellbeing",
+          "target_id": "78af8735-5510-4354-8d51-7603e70e8d39",
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {}
+        },
+        {
+          "id": "d73af7f5-6c6e-43a6-993e-d8e2b8d3ef0c",
+          "ts": "2026-12-05T19:46:52.685326+00:00",
+          "action": "lab_value_added",
+          "kind": "lab_readings",
+          "target_id": "c716b76b-f6a5-4c40-bf09-54ec67c43d19",
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {
+            "marker_key": "creatinine"
+          }
+        }
+      ],
+      "lab_readings": [
+        {
+          "id": "4011748c-264d-4669-b3c6-d6135879eba1",
+          "ts": "2026-12-05T19:44:01.744907+00:00",
+          "marker_key": "e2e_marker_e419ebd0",
+          "value": 4.0,
+          "unit": "ng/mL",
+          "reported_value": 4.0,
+          "reported_unit": "ng/mL",
+          "report_ref": null,
+          "created_at": "2026-12-05T19:44:01.744907+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        },
+        {
+          "id": "b7d02ed1-7a78-44e0-9282-5f8ad57b2cc7",
+          "ts": "2026-12-05T19:44:03.246329+00:00",
+          "marker_key": "alt",
+          "value": 47.0,
+          "unit": "U/L",
+          "reported_value": 47.0,
+          "reported_unit": "U/L",
+          "report_ref": null,
+          "created_at": "2026-12-05T19:44:03.246329+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        },
+        {
+          "id": "9915abf8-7d34-4a30-a46e-673577be2aee",
+          "ts": "2026-12-05T19:44:24.988366+00:00",
+          "marker_key": "alt",
+          "value": 189.5,
+          "unit": "U/L",
+          "reported_value": 189.5,
+          "reported_unit": "U/L",
+          "report_ref": null,
+          "created_at": "2026-12-05T19:44:24.988366+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        },
+        {
+          "id": "9d4e3ce3-86fb-4edf-abd0-d280b7462eb6",
+          "ts": "2026-12-05T19:44:24.988366+00:00",
+          "marker_key": "crp",
+          "value": 40.5,
+          "unit": "mg/L",
+          "reported_value": 40.5,
+          "reported_unit": "mg/L",
+          "report_ref": null,
+          "created_at": "2026-12-05T19:44:24.988366+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        },
+        {
+          "id": "e02d24a0-9a63-45b1-9606-3585d2ffca35",
+          "ts": "2026-12-05T19:45:05.079240+00:00",
+          "marker_key": "creatinine",
+          "value": 79.56,
+          "unit": "µmol/L",
+          "reported_value": 0.9,
+          "reported_unit": "mg/dL",
+          "report_ref": null,
+          "created_at": "2026-12-05T19:45:05.079240+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        },
+        {
+          "id": "608825c1-8802-4c74-9076-e18ea67c7518",
+          "ts": "2026-12-05T19:45:12.240506+00:00",
+          "marker_key": "creatinine",
+          "value": 106.0,
+          "unit": "µmol/L",
+          "reported_value": 106.0,
+          "reported_unit": "µmol/L",
+          "report_ref": null,
+          "created_at": "2026-12-05T19:45:12.240506+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        },
+        {
+          "id": "df4dc8a6-624d-4eba-93b2-fcb08e671b34",
+          "ts": "2026-12-05T19:45:12.273493+00:00",
+          "marker_key": "creatinine",
+          "value": 106.1,
+          "unit": "µmol/L",
+          "reported_value": 106.1,
+          "reported_unit": "µmol/L",
+          "report_ref": null,
+          "created_at": "2026-12-05T19:45:12.273493+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        },
+        {
+          "id": "c716b76b-f6a5-4c40-bf09-54ec67c43d19",
+          "ts": "2026-12-05T19:46:52.685070+00:00",
+          "marker_key": "creatinine",
+          "value": 79.56,
+          "unit": "µmol/L",
+          "reported_value": 0.9,
+          "reported_unit": "mg/dL",
+          "report_ref": null,
+          "created_at": "2026-12-05T19:46:52.685070+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        }
+      ],
+      "symptom_entries": [],
+      "wellbeing": {
+        "status": "good",
+        "ts": "2026-12-05T19:46:34.773792+00:00"
+      },
+      "wellbeing_history": [
+        {
+          "ts": "2026-12-05T19:43:14.487412+00:00",
+          "status": "bad"
+        },
+        {
+          "ts": "2026-12-05T19:43:16.301065+00:00",
+          "status": "good"
+        },
+        {
+          "ts": "2026-12-05T19:46:21.212570+00:00",
+          "status": "bad"
+        },
+        {
+          "ts": "2026-12-05T19:46:24.574865+00:00",
+          "status": "good"
+        },
+        {
+          "ts": "2026-12-05T19:46:28.360174+00:00",
+          "status": "bad"
+        }
+      ]
+    },
+    "01M93VH5RY446CWEJH3G3NCENA": {
+      "person": "E2E-Tab",
+      "drinks": [
+        {
+          "id": "0483f7a2-1fa3-4898-9953-5ec4a301e650",
+          "ts": "2026-12-04T19:43:00+00:00",
+          "ml": 200,
+          "type": "Wasser",
+          "src": "panel",
+          "created_at": "2026-12-05T19:43:38.082618+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        }
+      ],
+      "readings": [],
+      "total_ml_lifetime": 200,
+      "inputs": {},
+      "archived_counts": {
+        "drinks": 0,
+        "readings": 0
+      },
+      "wellbeing_entries": [],
+      "audit_log": [
+        {
+          "id": "2e42afb1-615a-4fc6-a2b8-5e78a98e16aa",
+          "ts": "2026-12-05T19:43:38.082908+00:00",
+          "action": "drink_added",
+          "kind": "drinks",
+          "target_id": "0483f7a2-1fa3-4898-9953-5ec4a301e650",
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {
+            "src": "panel"
+          }
+        },
+        {
+          "id": "03deb4ff-3491-4deb-a93f-33b65e4ad135",
+          "ts": "2026-12-05T19:43:38.497466+00:00",
+          "action": "entry_voided",
+          "kind": "drinks",
+          "target_id": "0483f7a2-1fa3-4898-9953-5ec4a301e650",
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {}
+        },
+        {
+          "id": "33b00884-e87b-4434-93e0-44aa01fdce54",
+          "ts": "2026-12-05T19:43:38.974725+00:00",
+          "action": "entry_restored",
+          "kind": "drinks",
+          "target_id": "0483f7a2-1fa3-4898-9953-5ec4a301e650",
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {}
+        },
+        {
+          "id": "0887707b-238b-4d0d-846f-052a2fae819f",
+          "ts": "2026-12-05T19:46:58.216194+00:00",
+          "action": "symptom_added",
+          "kind": "symptoms",
+          "target_id": "ff49e663-79c4-4fc3-8a46-48d54c32d6c5",
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {
+            "symptom_key": "headache",
+            "intensity": 6
+          }
+        },
+        {
+          "id": "deaf2b7d-489f-4cbd-ac20-8f70ebf84894",
+          "ts": "2026-12-05T19:46:58.250281+00:00",
+          "action": "symptom_added",
+          "kind": "symptoms",
+          "target_id": "3060da43-b8b7-4db0-a304-ee4dc5581533",
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {
+            "symptom_key": "nausea",
+            "intensity": 5
+          }
+        },
+        {
+          "id": "cc961904-e6f0-4132-a844-e51e34ebb087",
+          "ts": "2026-12-05T19:46:58.276947+00:00",
+          "action": "symptom_added",
+          "kind": "symptoms",
+          "target_id": "8f3b24ae-9244-448b-a71f-6f712bde4312",
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {
+            "symptom_key": "nausea",
+            "intensity": 0
+          }
+        },
+        {
+          "id": "130dd716-ec0f-4473-9636-37ac17998283",
+          "ts": "2026-12-05T19:46:58.314697+00:00",
+          "action": "symptom_added",
+          "kind": "symptoms",
+          "target_id": "1c49d05c-26cb-405c-ba85-db4f5addb207",
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {
+            "symptom_key": "pain",
+            "intensity": 8
+          }
+        },
+        {
+          "id": "31ff88c0-cbf4-4397-8f91-f720ba761e2e",
+          "ts": "2026-12-05T19:46:58.521010+00:00",
+          "action": "symptom_added",
+          "kind": "symptoms",
+          "target_id": "6d9fd77a-530d-40d4-8a02-1160ec9b7cda",
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {
+            "symptom_key": "cough",
+            "intensity": 3
+          }
+        },
+        {
+          "id": "dc090bc2-39f9-422a-865a-067750fa314c",
+          "ts": "2026-12-05T19:46:58.538602+00:00",
+          "action": "entry_voided",
+          "kind": "symptoms",
+          "target_id": "6d9fd77a-530d-40d4-8a02-1160ec9b7cda",
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {}
+        },
+        {
+          "id": "8bb2c2a2-fb4f-40b6-9210-c7f02691c396",
+          "ts": "2026-12-05T19:46:58.583673+00:00",
+          "action": "symptom_added",
+          "kind": "symptoms",
+          "target_id": "366d9b50-8977-4e50-9be3-848b2f65a429",
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {
+            "symptom_key": "fever",
+            "intensity": 4
+          }
+        },
+        {
+          "id": "c389b44b-376c-4cf5-8f11-d65713471347",
+          "ts": "2026-12-05T19:46:58.803708+00:00",
+          "action": "symptom_added",
+          "kind": "symptoms",
+          "target_id": "2aa2252e-bd2b-49bc-acec-26b7e77cd384",
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {
+            "symptom_key": "e2e_restsymptom",
+            "intensity": 6
+          }
+        }
+      ],
+      "lab_readings": [],
+      "symptom_entries": [
+        {
+          "id": "ff49e663-79c4-4fc3-8a46-48d54c32d6c5",
+          "ts": "2026-12-05T19:46:58.216036+00:00",
+          "symptom_key": "headache",
+          "intensity": 6,
+          "note": null,
+          "src": "service",
+          "created_at": "2026-12-05T19:46:58.216036+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        },
+        {
+          "id": "3060da43-b8b7-4db0-a304-ee4dc5581533",
+          "ts": "2026-12-05T19:46:58.250165+00:00",
+          "symptom_key": "nausea",
+          "intensity": 5,
+          "note": null,
+          "src": "service",
+          "created_at": "2026-12-05T19:46:58.250165+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        },
+        {
+          "id": "8f3b24ae-9244-448b-a71f-6f712bde4312",
+          "ts": "2026-12-05T19:46:58.276821+00:00",
+          "symptom_key": "nausea",
+          "intensity": 0,
+          "note": null,
+          "src": "service",
+          "created_at": "2026-12-05T19:46:58.276821+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        },
+        {
+          "id": "1c49d05c-26cb-405c-ba85-db4f5addb207",
+          "ts": "2026-12-04T13:46:58.310984+00:00",
+          "symptom_key": "pain",
+          "intensity": 8,
+          "note": null,
+          "src": "service",
+          "created_at": "2026-12-05T19:46:58.314521+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        },
+        {
+          "id": "6d9fd77a-530d-40d4-8a02-1160ec9b7cda",
+          "ts": "2026-12-05T19:46:58.520846+00:00",
+          "symptom_key": "cough",
+          "intensity": 3,
+          "note": null,
+          "src": "service",
+          "created_at": "2026-12-05T19:46:58.520846+00:00",
+          "voided_at": "2026-12-05T19:46:58.538544+00:00",
+          "voided_by": "42df61d816cd453599e6cbc4719dbdd9",
+          "void_reason": null
+        },
+        {
+          "id": "366d9b50-8977-4e50-9be3-848b2f65a429",
+          "ts": "2026-12-05T19:46:58.583479+00:00",
+          "symptom_key": "fever",
+          "intensity": 4,
+          "note": null,
+          "src": "service",
+          "created_at": "2026-12-05T19:46:58.583479+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        },
+        {
+          "id": "2aa2252e-bd2b-49bc-acec-26b7e77cd384",
+          "ts": "2026-12-05T19:46:58.803581+00:00",
+          "symptom_key": "e2e_restsymptom",
+          "intensity": 6,
+          "note": null,
+          "src": "service",
+          "created_at": "2026-12-05T19:46:58.803581+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        }
+      ]
+    },
+    "01M93VWYPARYGTB4FAC9ZFP1XN": {
+      "person": "E2E-Reload",
+      "drinks": [
+        {
+          "id": "a4c57253-b74a-4950-8bab-5be8b457bcf4",
+          "ts": "2026-12-05T19:46:36.966350+00:00",
+          "ml": 640,
+          "type": "Kanne Tee",
+          "src": "quick_button",
+          "created_at": "2026-12-05T19:46:36.966433+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        }
+      ],
+      "readings": [],
+      "total_ml_lifetime": 640,
+      "inputs": {},
+      "archived_counts": {
+        "drinks": 0,
+        "readings": 0
+      },
+      "wellbeing_entries": [],
+      "audit_log": [
+        {
+          "id": "db7ae4c6-5788-4c39-b608-dd8fc9eb9ab7",
+          "ts": "2026-12-05T19:46:36.966481+00:00",
+          "action": "drink_added",
+          "kind": "drinks",
+          "target_id": "a4c57253-b74a-4950-8bab-5be8b457bcf4",
+          "actor": null,
+          "details": {
+            "src": "quick_button"
+          }
+        }
+      ],
+      "lab_readings": [],
+      "symptom_entries": []
+    },
+    "01M93VX0E1QJ1JX9KA140P9C6J": {
+      "person": "E2E-Diag",
+      "drinks": [
+        {
+          "id": "fcd40800-d7c4-48b8-81cb-f1af8a52f77e",
+          "ts": "2026-12-05T19:46:37.777121+00:00",
+          "ml": 337,
+          "type": "Diagnose-Probe",
+          "src": "service",
+          "created_at": "2026-12-05T19:46:37.777121+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        }
+      ],
+      "readings": [
+        {
+          "id": "c5b9208a-d0bc-47e7-8ce7-693623bcf145",
+          "ts": "2026-12-05T19:46:37.800203+00:00",
+          "sys": 137,
+          "dia": 89,
+          "pulse": 73,
+          "note": "diagnose-probe-notiz",
+          "src": "service",
+          "created_at": "2026-12-05T19:46:37.800203+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        }
+      ],
+      "total_ml_lifetime": 337,
+      "inputs": {},
+      "archived_counts": {
+        "drinks": 0,
+        "readings": 0
+      },
+      "wellbeing_entries": [
+        {
+          "id": "e9c4e667-75d2-498f-b914-aa5fdb0b5c73",
+          "ts": "2026-12-05T19:46:37.852580+00:00",
+          "key": "poor",
+          "created_at": "2026-12-05T19:46:37.852580+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        }
+      ],
+      "audit_log": [
+        {
+          "id": "b42e2c18-af51-4898-ad87-b7fcb3f2f28a",
+          "ts": "2026-12-05T19:46:37.777275+00:00",
+          "action": "drink_added",
+          "kind": "drinks",
+          "target_id": "fcd40800-d7c4-48b8-81cb-f1af8a52f77e",
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {
+            "src": "service"
+          }
+        },
+        {
+          "id": "1abe8c1a-6dd1-4ea8-95ba-c241f7adeaa1",
+          "ts": "2026-12-05T19:46:37.800394+00:00",
+          "action": "reading_added",
+          "kind": "readings",
+          "target_id": "c5b9208a-d0bc-47e7-8ce7-693623bcf145",
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {
+            "src": "service"
+          }
+        },
+        {
+          "id": "c5cf8609-703b-4774-9c04-b69ec4d704e4",
+          "ts": "2026-12-05T19:46:37.852790+00:00",
+          "action": "wellbeing_added",
+          "kind": "wellbeing",
+          "target_id": "e9c4e667-75d2-498f-b914-aa5fdb0b5c73",
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {}
+        }
+      ],
+      "lab_readings": [],
+      "symptom_entries": [],
+      "wellbeing": {
+        "status": "poor",
+        "ts": "2026-12-05T19:46:37.852580+00:00"
+      },
+      "wellbeing_history": []
+    },
+    "01M93VX17RSFXFD521HFCG0WQW": {
+      "person": "E2E-DiagGate",
+      "drinks": [],
+      "readings": [],
+      "total_ml_lifetime": 0,
+      "inputs": {},
+      "archived_counts": {
+        "drinks": 0,
+        "readings": 0
+      },
+      "wellbeing_entries": [],
+      "audit_log": [],
+      "lab_readings": [],
+      "symptom_entries": []
+    },
+    "01M93VX263X3JY85NH5GP60RF4": {
+      "person": "E2E-DiagUnits",
+      "drinks": [],
+      "readings": [],
+      "total_ml_lifetime": 0,
+      "inputs": {},
+      "archived_counts": {
+        "drinks": 0,
+        "readings": 0
+      },
+      "wellbeing_entries": [],
+      "audit_log": [],
+      "lab_readings": [],
+      "symptom_entries": []
+    },
+    "01M93VX3ZC7R70QK20Y3AQEM12": {
+      "person": "E2E-DiagUnitsLegacy",
+      "drinks": [],
+      "readings": [],
+      "total_ml_lifetime": 0,
+      "inputs": {},
+      "archived_counts": {
+        "drinks": 0,
+        "readings": 0
+      },
+      "wellbeing_entries": [],
+      "audit_log": [],
+      "lab_readings": [],
+      "symptom_entries": []
+    },
+    "01M93VX54NM6SQXNAV9DWVT2D6": {
+      "person": "E2E-EntityIds",
+      "drinks": [],
+      "readings": [],
+      "total_ml_lifetime": 0,
+      "inputs": {},
+      "archived_counts": {
+        "drinks": 0,
+        "readings": 0
+      },
+      "wellbeing_entries": [],
+      "audit_log": [],
+      "lab_readings": [],
+      "symptom_entries": []
+    },
+    "01M93VXFT6J3Z96S6R1YCGKY61": {
+      "person": "E2E-NoteFlow",
+      "drinks": [],
+      "readings": [],
+      "total_ml_lifetime": 0,
+      "inputs": {},
+      "archived_counts": {
+        "drinks": 0,
+        "readings": 0
+      },
+      "wellbeing_entries": [],
+      "audit_log": [],
+      "lab_readings": [],
+      "symptom_entries": []
+    },
+    "01M93VXGNZVZAC0P54FD463B1H": {
+      "person": "E2E-NoteState",
+      "drinks": [],
+      "readings": [],
+      "total_ml_lifetime": 0,
+      "inputs": {
+        "note": "morgens nach dem Aufstehen"
+      },
+      "archived_counts": {
+        "drinks": 0,
+        "readings": 0
+      },
+      "wellbeing_entries": [],
+      "audit_log": [],
+      "lab_readings": [],
+      "symptom_entries": []
+    },
+    "01M93VXH9PBX4SAX1X0CC7ET3W": {
+      "person": "E2E-NoteSave",
+      "drinks": [],
+      "readings": [
+        {
+          "id": "e08a994b-edc1-47b1-9ef0-b2ad3fb4a7d3",
+          "ts": "2026-12-05T19:46:54.756784+00:00",
+          "sys": 128,
+          "dia": 84,
+          "pulse": 67,
+          "note": "morgens nach dem Aufstehen",
+          "src": "button",
+          "created_at": "2026-12-05T19:46:54.756859+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        },
+        {
+          "id": "8ea448bf-527c-4b83-9bed-18479005f10e",
+          "ts": "2026-12-05T19:46:54.824406+00:00",
+          "sys": 128,
+          "dia": 84,
+          "pulse": 67,
+          "note": "",
+          "src": "button",
+          "created_at": "2026-12-05T19:46:54.824511+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        }
+      ],
+      "total_ml_lifetime": 0,
+      "inputs": {},
+      "archived_counts": {
+        "drinks": 0,
+        "readings": 0
+      },
+      "wellbeing_entries": [],
+      "audit_log": [
+        {
+          "id": "6a13d15c-7fb6-4cfb-93ca-0afb42c8d973",
+          "ts": "2026-12-05T19:46:54.756909+00:00",
+          "action": "reading_added",
+          "kind": "readings",
+          "target_id": "e08a994b-edc1-47b1-9ef0-b2ad3fb4a7d3",
+          "actor": null,
+          "details": {
+            "src": "button"
+          }
+        },
+        {
+          "id": "d34c988b-2c90-4ab2-87db-68d92f41f8bb",
+          "ts": "2026-12-05T19:46:54.824590+00:00",
+          "action": "reading_added",
+          "kind": "readings",
+          "target_id": "8ea448bf-527c-4b83-9bed-18479005f10e",
+          "actor": null,
+          "details": {
+            "src": "button"
+          }
+        }
+      ],
+      "lab_readings": [],
+      "symptom_entries": []
+    },
+    "01M93VXHV7RWDYFGJSR1Z7G60Q": {
+      "person": "E2E-NoteService",
+      "drinks": [],
+      "readings": [
+        {
+          "id": "f558470b-9db4-4f9f-8474-778072300923",
+          "ts": "2026-12-05T19:46:55.605967+00:00",
+          "sys": 128,
+          "dia": 84,
+          "pulse": 67,
+          "note": "morgens nach dem Aufstehen",
+          "src": "service",
+          "created_at": "2026-12-05T19:46:55.605967+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        }
+      ],
+      "total_ml_lifetime": 0,
+      "inputs": {},
+      "archived_counts": {
+        "drinks": 0,
+        "readings": 0
+      },
+      "wellbeing_entries": [],
+      "audit_log": [
+        {
+          "id": "4a12ed0c-83be-445b-b720-dfb216499a96",
+          "ts": "2026-12-05T19:46:55.606139+00:00",
+          "action": "reading_added",
+          "kind": "readings",
+          "target_id": "f558470b-9db4-4f9f-8474-778072300923",
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {
+            "src": "service"
+          }
+        }
+      ],
+      "lab_readings": [],
+      "symptom_entries": []
+    },
+    "01M93VXJP8P8C7VJEZ02X6GQP8": {
+      "person": "E2E-NoteExplicit",
+      "drinks": [],
+      "readings": [
+        {
+          "id": "63a4bfea-05e6-417a-b39a-c5ca508b5eaa",
+          "ts": "2026-12-05T19:46:56.271322+00:00",
+          "sys": 128,
+          "dia": 84,
+          "pulse": 67,
+          "note": "nach dem Training",
+          "src": "service",
+          "created_at": "2026-12-05T19:46:56.271322+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        }
+      ],
+      "total_ml_lifetime": 0,
+      "inputs": {},
+      "archived_counts": {
+        "drinks": 0,
+        "readings": 0
+      },
+      "wellbeing_entries": [],
+      "audit_log": [
+        {
+          "id": "2e33957d-478c-414d-982a-b66922881a2e",
+          "ts": "2026-12-05T19:46:56.271469+00:00",
+          "action": "reading_added",
+          "kind": "readings",
+          "target_id": "63a4bfea-05e6-417a-b39a-c5ca508b5eaa",
+          "actor": "42df61d816cd453599e6cbc4719dbdd9",
+          "details": {
+            "src": "service"
+          }
+        }
+      ],
+      "lab_readings": [],
+      "symptom_entries": []
+    },
+    "01M93VXK6X5YPMB8RZP04H35NZ": {
+      "person": "E2E-NoteCsv",
+      "drinks": [],
+      "readings": [
+        {
+          "id": "016d5cca-6f64-498c-a752-efd7834c850d",
+          "ts": "2026-12-05T19:46:56.787441+00:00",
+          "sys": 128,
+          "dia": 84,
+          "pulse": 67,
+          "note": "morgens nach dem Aufstehen",
+          "src": "button",
+          "created_at": "2026-12-05T19:46:56.787509+00:00",
+          "voided_at": null,
+          "voided_by": null,
+          "void_reason": null
+        }
+      ],
+      "total_ml_lifetime": 0,
+      "inputs": {},
+      "archived_counts": {
+        "drinks": 0,
+        "readings": 0
+      },
+      "wellbeing_entries": [],
+      "audit_log": [
+        {
+          "id": "897007d7-5217-44a2-9ec3-19517bd4ff18",
+          "ts": "2026-12-05T19:46:56.787556+00:00",
+          "action": "reading_added",
+          "kind": "readings",
+          "target_id": "016d5cca-6f64-498c-a752-efd7834c850d",
+          "actor": null,
+          "details": {
+            "src": "button"
+          }
+        }
+      ],
+      "lab_readings": [],
+      "symptom_entries": []
+    },
+    "01M93VXKQKYCCY957SA6PCF4E5": {
+      "person": "E2E-NoteToggle",
+      "drinks": [],
+      "readings": [],
+      "total_ml_lifetime": 0,
+      "inputs": {},
+      "archived_counts": {
+        "drinks": 0,
+        "readings": 0
+      },
+      "wellbeing_entries": [],
+      "audit_log": [],
+      "lab_readings": [],
+      "symptom_entries": []
+    }
+  },
+  "archive_schema": null,
+  "archive_counts": {},
+  "archive_entries": {},
+  "lab_options": {
+    "01M93VH55JG8KSCAT60AGAS6PN": {
+      "lab_custom_markers": [],
+      "lab_ref_overrides": {},
+      "lab_hidden_categories": [],
+      "lab_default_units": {},
+      "lab_hide_panel_disclaimer": false,
+      "lab_retention_months": 0
+    },
+    "01M93VH5RY446CWEJH3G3NCENA": {
+      "lab_custom_markers": [],
+      "lab_ref_overrides": {},
+      "lab_hidden_categories": [],
+      "lab_default_units": {},
+      "lab_hide_panel_disclaimer": false,
+      "lab_retention_months": 0
+    }
+  },
+  "symptom_options": {
+    "01M93VH55JG8KSCAT60AGAS6PN": {
+      "symptom_custom": [],
+      "symptom_active_hours": 12,
+      "symptom_hide_panel_disclaimer": false
+    },
+    "01M93VH5RY446CWEJH3G3NCENA": {
+      "symptom_custom": [
+        {
+          "key": "e2e_restsymptom",
+          "name": "E2E Restsymptom",
+          "icon": "mdi:circle-outline"
+        }
+      ],
+      "symptom_active_hours": 12,
+      "symptom_hide_panel_disclaimer": false
+    }
+  }
+}

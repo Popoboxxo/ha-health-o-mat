@@ -23,7 +23,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from . import errors, logic, parser
+from . import errors, logic, parser, symptom_parser
 from .areas import AREA_LABS, AREA_SYMPTOMS, AREAS, OPTION_AREAS, active_areas
 from .const import (
     AUDIT_LIMIT_OPTION,
@@ -129,6 +129,7 @@ COMMAND_REMOVE_LAB_REPORT = "health_o_mat/remove_lab_report"
 COMMAND_REMOVE_LAST_LAB_VALUE = "health_o_mat/remove_last_lab_value"
 COMMAND_SET_WELLBEING = "health_o_mat/set_wellbeing"
 COMMAND_ADD_SYMPTOM = "health_o_mat/add_symptom"
+COMMAND_ADD_SYMPTOM_TEXT = "health_o_mat/add_symptom_text"
 COMMAND_UNDO_SYMPTOM = "health_o_mat/undo_symptom"
 COMMAND_LIST_HISTORY = "health_o_mat/list_history"
 COMMAND_VOID_ENTRY = "health_o_mat/void_entry"
@@ -1365,6 +1366,15 @@ async def async_register_ws_api(hass: HomeAssistant) -> None:
             },
         ),
         (
+            COMMAND_ADD_SYMPTOM_TEXT,
+            websocket_add_symptom_text,
+            {
+                vol.Required("entry_id"): str,
+                vol.Required("text"): vol.All(str, vol.Length(min=1, max=120)),
+                vol.Optional("ts"): str,
+            },
+        ),
+        (
             COMMAND_UNDO_SYMPTOM,
             websocket_undo_symptom,
             {vol.Required("entry_id"): str},
@@ -2274,6 +2284,63 @@ async def websocket_add_symptom(hass: HomeAssistant, connection: Any, msg: dict[
     )
     signal_refresh(hass, entry_id)
     connection.send_result(msg["id"])
+
+
+async def websocket_add_symptom_text(
+    hass: HomeAssistant, connection: Any, msg: dict[str, Any]
+) -> None:
+    """`health_o_mat/add_symptom_text` → Freitext-Eingabe parsen und buchen.
+
+    Die Grammatik lebt **ausschließlich** in `symptom_parser` (Python) — ein
+    zweiter Parser im Frontend würde still auseinanderdriften. Der Handler
+    liefert dieselben Katalog-Fehlercodes wie der strukturierte Pfad und
+    schreibt im Fehlerfall nichts.
+    """
+    entry_id = msg["entry_id"]
+    store = _store(hass)
+    if store is None or not _entry_ready(hass, entry_id):
+        _send_entry_error(connection, msg, entry_id)
+        return
+    options = _entry_options(hass, entry_id)
+    custom = options.get(OPTION_SYMPTOM_CUSTOM)
+    result = symptom_parser.parse_symptom(msg.get("text"), symptoms=custom)
+    if not result.ok:
+        errors.send_ws_error(
+            connection,
+            msg["id"],
+            ERR_INVALID_FORMAT,
+            result.error or "unknown_symptom",
+            {"symptom": msg.get("text")},
+        )
+        return
+    now = dt_util.now()
+    try:
+        ts_iso = parse_entry_ts(msg.get("ts"), now) or now.isoformat()
+    except ValueError:
+        errors.send_ws_error(
+            connection, msg["id"], ERR_INVALID_FORMAT, "invalid_ts", {"value": msg.get("ts")}
+        )
+        return
+    await store.add_symptom(
+        entry_id,
+        ts_iso,
+        result.symptom_key,
+        int(result.intensity or 0),
+        note=result.note or None,
+        src="panel",
+        created_ts_iso=now.isoformat(),
+        actor=user_id_of(connection),
+        audit_limit=_audit_limit(hass, entry_id),
+    )
+    signal_refresh(hass, entry_id)
+    connection.send_result(
+        msg["id"],
+        {
+            "symptom_key": result.symptom_key,
+            "intensity": result.intensity,
+            "note": result.note,
+        },
+    )
 
 
 async def websocket_undo_symptom(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:

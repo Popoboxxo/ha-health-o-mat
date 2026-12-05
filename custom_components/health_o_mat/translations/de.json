@@ -1235,7 +1235,10 @@
     "ui_panel_val_symptom_hours": "Symptom-Aktivitätsfenster: ganze Zahl zwischen {min} und {max} Stunden.",
     "ui_admin_symptom_custom_empty": "Noch keine eigenen Symptome.",
     "ui_admin_symptom_custom_icon": "Icon",
-    "ui_admin_symptom_hide_disclaimer": "Medizin-Hinweis im Symptom-Tab ausblenden"
+    "ui_admin_symptom_hide_disclaimer": "Medizin-Hinweis im Symptom-Tab ausblenden",
+    "ui_panel_symptom_freetext_hint": "Oder als Freitext",
+    "ui_panel_symptom_freetext_placeholder": "z. B. Kopfschmerzen 7",
+    "ui_panel_symptom_freetext_submit": "Buchen"
   },
   "exceptions": {
     "no_person_configured": {

@@ -5174,3 +5174,29 @@ def test_req_hom_136_panel_css_defines_symptom_classes():
 
     for selector in (".kpi-row", ".kpi-value", ".kpi-label", ".data-table", ".disclaimer"):
         assert selector in base, f"{selector} fehlt im Panel-CSS"
+
+
+def test_req_hom_136_panel_symptom_tab_renders_freetext_form():
+    """[REQ-HOM-136] Der Symptom-Tab hat ein Freitextfeld (Server parst)."""
+    views = (_WWW_DIR / "health-o-mat-panel-views.js").read_text(encoding="utf-8")
+    tab = _js_function_block(views, "symptomsTab")
+
+    assert 'data-form="symptom-freetext"' in tab
+    assert 'data-field="symptom-text"' in tab
+    assert "ui_panel_symptom_freetext_placeholder" in tab
+
+
+def test_req_hom_136_panel_freetext_uses_server_parser():
+    """[REQ-HOM-136] Kein zweiter Parser im Frontend — der Server parst."""
+    panel = (_WWW_DIR / "health-o-mat-panel.js").read_text(encoding="utf-8")
+
+    # `_js_method_block` does not know the `async` modifier, so slice manually.
+    start = panel.index("async _submitSymptomFreeText()")
+    boundary = panel.find("\n  _submitWellbeing()", start)
+    assert boundary != -1, "Methodengrenze nicht gefunden"
+    method = panel[start:boundary]
+
+    assert "WS.addSymptomText" in method
+    # No client-side symptom grammar: the raw text goes to the server verbatim.
+    assert "parseDrinkText" not in method
+    assert 'data-field="symptom-text"' in method

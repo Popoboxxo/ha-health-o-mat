@@ -7,7 +7,7 @@ Auslaufen, History/Undo, CSV-Export und den Bereichs-Toggle.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 import requests
@@ -33,6 +33,26 @@ def _history_ids(entry_id: str, base_url: str, token: str) -> set[str]:
         },
     )
     return {entry["id"] for entry in (result or {}).get("entries") or []}
+
+
+def _service_response(base_url: str, token: str, service: str, data: dict) -> dict:
+    """Call a `health_o_mat` service that declares a response contract.
+
+    `call_service` deliberately posts WITHOUT `?return_response` (its job is the
+    write window retry), so a response-bearing service returns HA's rendered
+    list instead of `service_response`. Mirror the existing lab suite here.
+    """
+    response = requests.post(
+        f"{base_url}/api/services/health_o_mat/{service}?return_response",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        json=data,
+        timeout=60,
+    )
+    response.raise_for_status()
+    return response.json()["service_response"]
 
 
 def test_req_hom_136_service_writes_symptom_and_updates_aggregates(
@@ -99,7 +119,9 @@ def test_req_hom_136_expired_entry_is_not_active_anymore(
 ):
     """[REQ-HOM-136] Rückdatierter Eintrag jenseits des Fensters ist nicht aktiv."""
     entry_id = tab_person["entry_id"]
-    old = (datetime.now(UTC) - timedelta(hours=30)).isoformat()
+    # `datetime.UTC` needs Python >= 3.11, but the E2E runner image
+    # (Dockerfile.e2e, Playwright jammy) ships 3.10 — keep `timezone.utc`.
+    old = (datetime.now(timezone.utc) - timedelta(hours=30)).isoformat()  # noqa: UP017
 
     call_service(
         hass_base_url,
@@ -142,7 +164,10 @@ def test_req_hom_136_invalid_symptom_is_rejected_without_writing(
         timeout=30,
     )
 
-    assert response.status_code in (400, 422), response.text
+    # HA maps ServiceValidationError over REST to HTTP 500 (see the note in
+    # e2e_helpers: the same happens for "Person nicht gefunden"). Assert the
+    # behaviour that matters: the call fails AND nothing was written.
+    assert response.status_code == 500, response.text
     assert _history_ids(entry_id, hass_base_url, hass_bearer_token) == before_ids
 
 
@@ -206,13 +231,11 @@ def test_req_hom_136_export_contains_symptoms_dataset(hass_base_url, hass_bearer
         entry_id=entry_id,
     )
 
-    result = call_service(
+    result = _service_response(
         hass_base_url,
         hass_bearer_token,
-        "health_o_mat",
         "export_csv",
         {"dataset": "symptoms", "person": tab_person["slug"]},
-        entry_id=entry_id,
     )
 
     assert result["dataset"] == "symptoms"
@@ -256,3 +279,109 @@ def test_req_hom_136_symptoms_area_toggle_hides_and_restores_block(
     enabled = _panel_data(hass_base_url, hass_bearer_token, entry_id)
     assert enabled["areas"]["symptoms"] is True
     assert [item["key"] for item in enabled["symptoms"]["catalog"]] == before_keys
+
+
+def test_req_hom_136_backup_and_restore_round_trip(hass_base_url, hass_bearer_token, tab_person):
+    """[REQ-HOM-136] Backup → Restore bringt Symptome und Custom-Symptome zurück."""
+    entry_id = tab_person["entry_id"]
+
+    # Own marker so the assertions never depend on whatever else is stored.
+    ws_command(
+        hass_base_url,
+        hass_bearer_token,
+        {
+            "type": "health_o_mat/set_settings",
+            "entry_id": entry_id,
+            "symptom_custom": [{"name": "E2E Restsymptom"}],
+        },
+    )
+    call_service(
+        hass_base_url,
+        hass_bearer_token,
+        "health_o_mat",
+        "add_symptom",
+        {"symptom": "E2E Restsymptom", "intensity": 6, "person": tab_person["slug"]},
+        entry_id=entry_id,
+    )
+
+    backup = _service_response(hass_base_url, hass_bearer_token, "backup", {})
+    assert "symptoms" in backup["datasets"], (
+        f"Backup meldet den Symptom-Datensatz nicht: {backup['datasets']}"
+    )
+    assert backup["rows"] >= 1
+
+    # Restore from that backup in merge mode over the same person: nothing may
+    # be lost and the custom symptom must survive.
+    plan = ws_command(
+        hass_base_url,
+        hass_bearer_token,
+        {
+            "type": "health_o_mat/restore_backup",
+            "filename": backup["filename"],
+            "mode": "merge",
+            "datasets": ["symptoms"],
+            # Scope to the fixture person: the shared instance accumulates
+            # other persons over runs, and a backup of ALL of them cannot be
+            # merged back without a person_map.
+            "persons": [tab_person["slug"]],
+            "dry_run": True,
+        },
+    )
+    assert plan["dry_run"] is True
+    assert plan["plan"]["errors"] == []
+
+    applied = ws_command(
+        hass_base_url,
+        hass_bearer_token,
+        {
+            "type": "health_o_mat/restore_backup",
+            "filename": backup["filename"],
+            "mode": "merge",
+            "datasets": ["symptoms"],
+            "persons": [tab_person["slug"]],
+            "dry_run": False,
+        },
+    )
+    assert applied["applied"] is True
+
+    after = _symptoms(entry_id, hass_base_url, hass_bearer_token)
+    keys = [item["key"] for item in after["catalog"]]
+    assert any("e2e_restsymptom" in key for key in keys), keys
+    assert any(
+        entry.get("symptom_key", "").startswith("e2e_restsymptom") for entry in after["history"]
+    ), after["history"][:3]
+
+
+def test_req_hom_136_panel_symptom_tab_renders_and_reports(
+    logged_in_page, hass_base_url, hass_bearer_token, panel_person
+):
+    """[REQ-HOM-136] Panel-Tab rendert (Gesamtleiste) und „Melden" schreibt."""
+    from test_panel_deeplink_e2e import open_panel, wait_for_detail
+
+    entry_id = panel_person["entry_id"]
+    before_ids = _history_ids(entry_id, hass_base_url, hass_bearer_token)
+
+    panel = open_panel(logged_in_page, hass_base_url, person=panel_person["slug"])
+    wait_for_detail(panel)
+    panel.locator(".tab[data-action='tab'][data-tab='symptoms']").click()
+
+    # Aggregate bar (Gesamtleiste) is present.
+    panel.locator(".kpi-row").wait_for(state="visible", timeout=30000)
+    assert panel.locator(".kpi").count() >= 4, "Gesamtleiste unvollständig"
+
+    # Structured quick input writes an entry.
+    panel.locator("[data-field='symptom-intensity']").fill("6")
+    panel.locator("[data-form='symptom'] button[type='submit']").click()
+
+    def _new_entry(url: str, token: str) -> set[str]:
+        return _history_ids(entry_id, url, token) - before_ids
+
+    from e2e_helpers import wait_for
+
+    new_ids = wait_for(
+        lambda: _new_entry(hass_base_url, hass_bearer_token),
+        bool,
+        "panel symptom entry to be written",
+        timeout=30,
+    )
+    assert len(new_ids) == 1

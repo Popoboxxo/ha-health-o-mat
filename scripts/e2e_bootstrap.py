@@ -102,9 +102,18 @@ SECRET_KEYS = frozenset({"token", "password"})
 #          hides its detail tab (REQ-HOM-009 + REQ-HOM-012).
 PERSON_DEEP = "E2E-Deep"
 PERSON_TAB = "E2E-Tab"
+# Every area the integration knows is listed EXPLICITLY. A missing `area_*`
+# field means "keep the previous value" in the options flow, so relying on the
+# default would silently change the fixtures the day a new area appears.
 PERSON_FIXTURES: tuple[tuple[str, dict[str, bool]], ...] = (
-    (PERSON_DEEP, {"drink": True, "bp": True, "wellbeing": True}),
-    (PERSON_TAB, {"drink": True, "bp": False, "wellbeing": True}),
+    (
+        PERSON_DEEP,
+        {"drink": True, "bp": True, "wellbeing": True, "symptoms": True, "labs": True},
+    ),
+    (
+        PERSON_TAB,
+        {"drink": True, "bp": False, "wellbeing": True, "symptoms": True, "labs": True},
+    ),
 )
 
 # Options-flow inputs (the flow validates them against the same schema as the
@@ -616,6 +625,8 @@ def set_person_options(
             "area_drink": areas.get("drink", True),
             "area_bp": areas.get("bp", True),
             "area_wellbeing": areas.get("wellbeing", True),
+            "area_symptoms": areas.get("symptoms", True),
+            "area_labs": areas.get("labs", True),
             "skip": False,
         },
     )
@@ -667,7 +678,9 @@ def ensure_person(
         access_token,
         str(person["entry_id"]),
         enable_panel=enable_panel,
-        areas=areas if areas is not None else {"drink": True, "bp": True, "wellbeing": True},
+        areas=areas
+        if areas is not None
+        else {"drink": True, "bp": True, "wellbeing": True, "symptoms": True, "labs": True},
     )
     return person
 

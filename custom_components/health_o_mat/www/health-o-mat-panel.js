@@ -2590,6 +2590,9 @@ class HealthOMatPanel extends HTMLElement {
     } else if (kind === "symptom") {
       ev.preventDefault();
       this._submitSymptom();
+    } else if (kind === "symptom-freetext") {
+      ev.preventDefault();
+      this._submitSymptomFreeText();
     } else if (kind === "wellbeing") {
       ev.preventDefault();
       this._submitWellbeing();
@@ -2761,6 +2764,42 @@ class HealthOMatPanel extends HTMLElement {
       return;
     }
     this._addSymptom(this._selectedEntry, symptomKey, intensity, note, ts.iso);
+  }
+
+  async _submitSymptomFreeText() {
+    /* Server parst den Freitext (eine Grammatik, `symptom_parser`); das Panel
+     * schickt den Rohtext und zeigt den gelieferten Fehlercode an. */
+    const input = this.shadowRoot.querySelector('[data-field="symptom-text"]');
+    const raw = input && input.value != null ? String(input.value).trim() : "";
+    if (!raw) {
+      this._formError = t("ui_panel_symptom_pick", "Symptom");
+      this._render();
+      return;
+    }
+    const ts = this._readEntryTs("symptom-ts");
+    if (!ts.ok) {
+      this._formError = ts.error;
+      this._render();
+      return;
+    }
+    const entryId = this._selectedEntry;
+    if (!entryId || this._busy) return;
+    this._busy = true;
+    this._formError = null;
+    this._actionError = null;
+    this._render();
+    try {
+      const message = { type: WS.addSymptomText, entry_id: entryId, text: raw };
+      if (ts.iso) message.ts = ts.iso;
+      await this._ws(message);
+      await this._reloadEntry(entryId);
+      await this._refreshHistory(entryId, ["symptoms"]);
+    } catch (err) {
+      this._formError = errMsg(err);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
   }
 
   _submitWellbeing() {

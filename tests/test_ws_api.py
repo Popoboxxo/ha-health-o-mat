@@ -856,6 +856,7 @@ _ALL_COMMANDS = (
     ws_api.COMMAND_REMOVE_LAB_REPORT,
     ws_api.COMMAND_REMOVE_LAST_LAB_VALUE,
     ws_api.COMMAND_ADD_SYMPTOM,
+    ws_api.COMMAND_ADD_SYMPTOM_TEXT,
     ws_api.COMMAND_UNDO_SYMPTOM,
     ws_api.COMMAND_SET_WELLBEING,
     ws_api.COMMAND_SUBSCRIBE,
@@ -7393,3 +7394,116 @@ def test_req_hom_136_panel_data_symptom_history_sorts_by_instant(monkeypatch):
         "nausea",
         "headache",
     ]
+
+
+def test_req_hom_136_add_symptom_text_parses_server_side():
+    """[REQ-HOM-136] Freitext wird serverseitig geparst und gebucht."""
+    store = _write_store()
+    store.add_symptom = AsyncMock()
+    hass = _write_hass(store, [_entry("e1")])
+    connection = FakeConnection()
+
+    asyncio.run(
+        ws_api.websocket_add_symptom_text(
+            hass,
+            connection,
+            {
+                "id": 49,
+                "type": ws_api.COMMAND_ADD_SYMPTOM_TEXT,
+                "entry_id": "e1",
+                "text": "Übelkeit 4 nach dem Essen",
+            },
+        )
+    )
+
+    assert connection.errors == []
+    assert connection.results[0][1] == {
+        "symptom_key": "nausea",
+        "intensity": 4,
+        "note": "nach dem Essen",
+    }
+    args, kwargs = store.add_symptom.call_args
+    assert args[2] == "nausea"
+    assert args[3] == 4
+    assert kwargs["note"] == "nach dem Essen"
+    assert kwargs["src"] == "panel"
+
+
+def test_req_hom_136_add_symptom_text_uses_default_intensity():
+    """[REQ-HOM-136] Ohne Zahl gilt die Skalenmitte."""
+    store = _write_store()
+    store.add_symptom = AsyncMock()
+    hass = _write_hass(store, [_entry("e1")])
+    connection = FakeConnection()
+
+    asyncio.run(
+        ws_api.websocket_add_symptom_text(
+            hass,
+            connection,
+            {
+                "id": 50,
+                "type": ws_api.COMMAND_ADD_SYMPTOM_TEXT,
+                "entry_id": "e1",
+                "text": "Schwindel",
+            },
+        )
+    )
+
+    args, _kwargs = store.add_symptom.call_args
+    assert args[2] == "dizziness"
+    assert args[3] == 5
+
+
+def test_req_hom_136_add_symptom_text_error_writes_nothing():
+    """[REQ-HOM-136] Unbekannter Freitext → Katalogcode, kein Schreibzugriff."""
+    store = _write_store()
+    store.add_symptom = AsyncMock()
+    hass = _write_hass(store, [_entry("e1")])
+    connection = FakeConnection()
+
+    asyncio.run(
+        ws_api.websocket_add_symptom_text(
+            hass,
+            connection,
+            {
+                "id": 51,
+                "type": ws_api.COMMAND_ADD_SYMPTOM_TEXT,
+                "entry_id": "e1",
+                "text": "Kaffeetasse 3",
+            },
+        )
+    )
+
+    _assert_ws_error(
+        connection,
+        51,
+        "unknown_symptom",
+        {"symptom": "Kaffeetasse 3"},
+        ha_code="invalid_format",
+    )
+    store.add_symptom.assert_not_awaited()
+
+
+def test_req_hom_136_add_symptom_text_zero_ends_symptom():
+    """[REQ-HOM-136] „kopfschmerz 0" ist der beendet-Eintrag."""
+    store = _write_store()
+    store.add_symptom = AsyncMock()
+    hass = _write_hass(store, [_entry("e1")])
+    connection = FakeConnection()
+
+    asyncio.run(
+        ws_api.websocket_add_symptom_text(
+            hass,
+            connection,
+            {
+                "id": 52,
+                "type": ws_api.COMMAND_ADD_SYMPTOM_TEXT,
+                "entry_id": "e1",
+                "text": "kopfschmerz 0",
+            },
+        )
+    )
+
+    args, _kwargs = store.add_symptom.call_args
+    assert args[2] == "headache"
+    assert args[3] == 0

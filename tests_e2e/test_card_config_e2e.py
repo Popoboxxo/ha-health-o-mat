@@ -73,6 +73,10 @@ SHOW_KEYS = (
     "show_blood_pressure_input",
     "show_wellbeing_input",
     "show_wellbeing_numeric",
+    # REQ-HOM-136: the card gained two symptom switches; ALL_OFF must cover
+    # them, otherwise the symptom block still renders and the hint never shows.
+    "show_symptoms",
+    "show_symptom_input",
     "show_undo",
 )
 
