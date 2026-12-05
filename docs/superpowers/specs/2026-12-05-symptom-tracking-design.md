@@ -7,6 +7,7 @@ REQ-HOM-115 (Void/Restore/Audit), REQ-HOM-120 (Rückdatieren), REQ-HOM-122 (Labo
 als Muster für Katalog + Custom), REQ-HOM-127 (Fehlerkatalog), REQ-HOM-117 (i18n).
 **Gate:** Dieses Dokument ist ein Konzept-/Design-Beitrag. Es enthält **keinen**
 Task-Plan, keine `pipeline_stages` und keine Implementierung.
+**Umsetzungsplan:** `docs/superpowers/plans/2026-12-05-symptom-tracking.md` (Wave 1–11).
 
 ---
 
@@ -30,6 +31,8 @@ Beziehung setzbar** sein — Trinken, Koffein, Blutdruck, Wohlbefinden, Schlaf.
 | D4 | Gesamtleiste = **Tagesbelastung + 7-Tage-Trend + aktive Symptome** |
 | D5 | Korrelation **HA-nativ**: Entities + Attribute; Auswertung im Dashboard |
 | D6 | Kanäle: **Panel-Tab + Karte + Service + Freitext-Parser + Entities** |
+| D7 | **Beides:** ein Symptom endet **explizit** (`intensity: 0`) **oder automatisch** nach einer **konfigurierbaren** Aktivitätsdauer (Default 12 h) |
+| D8 | **Eine gemeinsame Retention** (`retention_months`) für alle Datensätze — kein eigener Symptom-Regler |
 
 **Bewusste Abgrenzung (Vision §4.2 / §8):** keine Diagnose, keine medizinische
 Klassifikation, keine Therapieempfehlung. Symptome werden **gezählt und gewichtet**,
@@ -68,6 +71,25 @@ Datenverlust, Alt-JSON v1–v5 lädt unverändert (Migrationskette §`store._MIG
 zweiten Eintrag mit **gleichem `symptom_key` und `intensity: 0`** beendet — das ist
 dieselbe Semantik wie „Intensität sinkt auf 0" und bleibt aggregierbar, ohne ein
 zweites Datenmodell. Die UI bietet dafür einen expliziten „Beendet"-Knopf an.
+
+**Zusätzlich automatisches Auslaufen (D7, beides):** Unabhängig vom expliziten
+„Beendet"-Eintrag gilt ein Symptom nach `symptom_active_hours` (Option je Person,
+Default **12**, Bereich **1…72**) ohne neuen Eintrag als **nicht mehr aktiv**. Das ist
+eine reine **Ableitung beim Lesen** — es wird **nichts** in den Store geschrieben, kein
+Zweit-Eintrag erzeugt, keine Historie verfälscht. Damit sind beide Wege gleichzeitig
+vorhanden:
+
+| Fall | Wirkung |
+|---|---|
+| Eintrag mit `intensity > 0` | Symptom gilt ab `ts` als aktiv |
+| Eintrag mit `intensity: 0` | Symptom endet **sofort**, unabhängig vom Fenster |
+| kein neuer Eintrag, `now - ts > symptom_active_hours` | Symptom gilt als **automatisch beendet** (kein Schreibzugriff) |
+
+Die Option liegt in `entry.options[OPTION_SYMPTOM_ACTIVE_HOURS]` und ist über
+Admin-Maske (`get_settings`/`set_settings`) **und** Options-Flow pflegbar —
+`SETTINGS_KEYS`/`SETTINGS_SCHEMA`/`build_settings` mit strikter Ganzzahl-Prüfung
+(Muster `audit_limit`). `panel_data.symptoms.active_window_hours` liefert den
+effektiven Wert, damit Panel und Karte dieselbe Grenze anzeigen.
 
 ### 2.2 Symptom-Katalog (`const.SYMPTOMS`)
 
@@ -152,16 +174,23 @@ Rückgabe: `{"load": int, "episodes": int, "max_intensity": int, "by_symptom": {
   Vergleichszeitraum → `None` → Sensor `unknown`. Verhindert Scheinaussagen aus einem
   einzigen Eintrag.
 
-### 3.3 `symptom_active(entries, now, window_hours=24)`
+### 3.3 `symptom_active(entries, now, window_hours=12)`
 
 **Aktive Symptome**: je `symptom_key` der **letzte** aktive Eintrag; „aktiv" iff
-`intensity > 0` **und** `ts` innerhalb `window_hours`. Ein Eintrag mit `intensity: 0`
-beendet das Symptom sofort (unabhängig vom Fenster). Rückgabe sortiert nach
+`intensity > 0` **und** `now - ts <= window_hours`. Ein Eintrag mit `intensity: 0`
+beendet das Symptom sofort (unabhängig vom Fenster). `window_hours` ist der effektive
+Wert aus `OPTION_SYMPTOM_ACTIVE_HOURS` (Default 12, Bereich 1…72).
+
+Das automatische Auslaufen (D7) ist damit **eine reine Leseregel** — der Store bleibt
+unverändert, es entstehen keine künstlichen „Beendet"-Einträge. Rückgabe sortiert nach
 Intensität absteigend:
 
 ```python
-[{"key": "headache", "intensity": 7, "since": "<ts>", "note": "..."}]
+[{"key": "headache", "intensity": 7, "since": "<ts>", "note": "...", "expires_at": "<ts+window>"}]
 ```
+
+`expires_at` macht das Auslaufen in der UI erklärbar („aktiv bis 20:12") und ist
+zugleich der Testanker für die Grenzziehung.
 
 ### 3.4 `symptom_frequency(entries, now, days=30)`
 
@@ -182,7 +211,7 @@ Alle Entities hängen an der bestehenden `HealthOMatEntity`-Basis (`unique_id` =
 | Entity (Suffix) | State | `state_class` | Attribute |
 |---|---|---|---|
 | `sensor_symptoms_today_load` | Tagesbelastung (int) | `measurement` | `episodes`, `max_intensity`, `by_symptom` |
-| `sensor_symptoms_active` | Anzahl aktiver Symptome | `measurement` | `active` (Liste aus §3.3), `window_hours` |
+| `sensor_symptoms_active` | Anzahl aktiver Symptome | `measurement` | `active` (Liste aus §3.3 inkl. `expires_at`), `active_window_hours` |
 | `sensor_symptoms_trend` | 7-Tage-Trend in % | `measurement` | `avg_recent`, `avg_previous` |
 | `sensor_symptoms_frequency` | Episoden der letzten 30 Tage | `measurement` | `days_affected`, `by_symptom`, `window_days` |
 | `sensor_symptom_last` | letzter Symptom-Key (String) | — | `intensity`, `at`, `note`, `symptom_label` |
@@ -291,6 +320,7 @@ Defekt).
 ```json
 "symptoms": {
   "scale_max": 10,
+  "active_window_hours": 12,
   "catalog": [{"key": "...", "name": "...", "icon": "..."}],
   "today": {"load": 12, "episodes": 3, "max_intensity": 7, "by_symptom": {...}},
   "trend": {"percent": -18.0, "avg_recent": 9.4, "avg_previous": 11.5},
@@ -389,6 +419,12 @@ bewertet. Keine medizinische Beratung.") mit demselben Abschalt-Muster wie
 `OPTION_LAB_HIDE_PANEL_DISCLAIMER` → neue Option `OPTION_SYMPTOM_HIDE_DISCLAIMER`
 (Default `false`), in `SETTINGS_KEYS`/`SETTINGS_SCHEMA`/`build_settings`.
 
+Zusätzlich ist `OPTION_SYMPTOM_ACTIVE_HOURS` (`symptom_active_hours`, Default **12**,
+Bereich **1…72**, strikte Ganzzahl ohne Coerce) in Admin-Maske, Options-Flow und
+`SETTINGS_*` pflegbar. Die Änderung ist reine Anzeige-/Ableitungslogik und darf
+**keinen** Config-Entry-Reload auslösen (Muster `lab_default_units`); Panel und Karte
+lesen den effektiven Wert aus `panel_data.symptoms.active_window_hours`.
+
 ---
 
 ## 9. Backup, Restore, Diagnostics
@@ -399,7 +435,7 @@ bewertet. Keine medizinische Beratung.") mit demselben Abschalt-Muster wie
 | Restore | `symptom_entries` fällt unter den bestehenden Datensatz-Selektor; Aufnahme in `plan_restore`/`apply_restore` als eigener Datensatz `symptoms` (Merge/Replace wie die übrigen). Kein neues Format. |
 | Custom-Symptome | `symptom_custom` liegt in `entry.options` → wie `lab_custom_markers` in `lab_options`-Sektion des Backups, Restore-Merge analog. |
 | Diagnostics | **nur Zähler** (`{"total", "active", "voided"}`) und `{"count": n}` für Custom-Symptome — **keine** Symptom-Keys, keine Notizen (Gesundheitsdaten, REQ-HOM-105). |
-| Retention | Symptome folgen der allgemeinen `retention_months`-Option (kein eigener Regler; bei Bedarf später, Muster REQ-HOM-129). |
+| Retention | **Eine gemeinsame Retention** (D8): Symptome wandern mit der allgemeinen `retention_months`-Option ins Archiv — kein eigener Regler. Export/Restore führen Haupt- und Archivbestand zusammen (Muster REQ-HOM-109). |
 
 ---
 
@@ -426,9 +462,10 @@ Ein Paritätstest (strings ↔ de ↔ en) existiert bereits und deckt die neuen 
 
 | Nicht-Ziel | Begründung |
 |---|---|
-| Kein Start/Ende-/Dauer-Modell | D2 entschieden; Beenden über `intensity: 0` |
+| Kein Start/Ende-/Dauer-Modell | D2 entschieden; Beenden explizit über `intensity: 0` **oder** automatisch über `symptom_active_hours` (reine Leseregel, kein Store-Schreibzugriff) |
 | Keine Entity pro Symptom | Entity-Flut + Registry-Wachstum bei Custom-Symptomen |
 | Kein eigener Korrelations-/Statistik-Motor | D5; HA-Langzeitstatistik + CSV genügen |
+| Keine eigene Symptom-Retention | D8: gemeinsame `retention_months` für alle Datensätze |
 | Keine medizinische Klassifikation/Schweregrad-Label | Vision §4.2/§8 |
 | Keine Symptom-Kategorien/Taxonomie | Anders als Labor: kein Nutzen, mehr Pflege |
 | Keine Änderung an `unique_id`s bestehender Entities | HACS-eiserne Regel |
@@ -445,7 +482,9 @@ Ein Paritätstest (strings ↔ de ↔ en) existiert bereits und deckt die neuen 
   voided ausgeschlossen, `intensity: 0` zählt nicht als Episode, leerer Bestand.
 - `symptom_trend`: Prozent korrekt, `None` bei Vorzeitraum 0, `None` unter
   Mindestdaten.
-- `symptom_active`: `intensity: 0` beendet sofort, Fenstergrenze, Sortierung.
+- `symptom_active`: `intensity: 0` beendet sofort, Fenstergrenze inklusiv,
+  **automatisches Auslaufen** exakt an `ts + window_hours` (einen Tick davor = aktiv,
+  danach = inaktiv), `expires_at` korrekt, `window_hours`-Grenzen 1 und 72, Sortierung.
 - `symptom_frequency`: Episoden vs. betroffene Tage (mehrere Einträge/Tag).
 - `normalize_symptom_custom`: Slug, Kollisionen (`_2`), `previous`-Vererbung,
   Katalog-Key-Kollision, kaputte Einträge.
@@ -499,15 +538,15 @@ Ein Paritätstest (strings ↔ de ↔ en) existiert bereits und deckt die neuen 
 
 ---
 
-## 13. Offene Punkte (vor Implementierung zu entscheiden)
+## 13. Entschiedene Punkte (mit dem Nutzer abgestimmt)
 
-| # | Frage | Vorschlag |
+| # | Frage | Entscheidung |
 |---|---|---|
-| O1 | Soll „Beendet" (`intensity: 0`) in `episodes` und `load` unsichtbar sein? | Ja — weder Episode noch Belastung, nur im Verlauf sichtbar |
-| O2 | Default-Intensität im Freitext ohne Zahl | `5` (Skalenmitte), dokumentiert |
-| O3 | Sollen Quick-Buttons je Symptom doch kommen (Opt-in)? | Später als Option `symptom_quick_buttons`, nicht im ersten Schritt |
-| O4 | Eigene Retention für Symptome? | Nein, folgt `retention_months`; eigener Regler erst bei Bedarf |
-| O5 | Notiz im State-Attribut sichtbar? | Ja, aber gecappt (100 Einträge wie `HISTORY_ATTRIBUTE_LIMIT`), damit der Recorder nicht wächst |
+| O1 | Soll „Beendet" (`intensity: 0`) in `episodes`/`load` unsichtbar sein — und endet ein Symptom automatisch? | **Beides:** expliziter Eintrag mit `intensity: 0` beendet sofort (zählt weder als Episode noch als Belastung, nur im Verlauf sichtbar); zusätzlich **automatisches Auslaufen** nach `symptom_active_hours` (Default 12, konfigurierbar 1…72) als reine Leseregel, ohne Store-Schreibzugriff. |
+| O2 | Default-Intensität im Freitext ohne Zahl | **`5`** (Skalenmitte), dokumentiert. |
+| O3 | Quick-Buttons je Symptom | **Später** als Opt-in (`symptom_quick_buttons`), nicht im ersten Schritt. |
+| O4 | Eigene Retention für Symptome | **Nein — eine gemeinsame Retention** (`retention_months`) für alle Datensätze. |
+| O5 | Notiz im State-Attribut sichtbar? | **Ja, gecappt** (`HISTORY_ATTRIBUTE_LIMIT`, 100 Einträge), damit der Recorder nicht wächst. |
 
 ---
 
