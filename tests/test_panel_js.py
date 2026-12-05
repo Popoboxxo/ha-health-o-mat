@@ -5200,3 +5200,26 @@ def test_req_hom_136_panel_freetext_uses_server_parser():
     # No client-side symptom grammar: the raw text goes to the server verbatim.
     assert "parseDrinkText" not in method
     assert 'data-field="symptom-text"' in method
+
+
+def test_every_used_ws_command_is_exported():
+    """Guard: jedes `WS.<key>`, das ein Modul benutzt, existiert auch.
+
+    Regression (REQ-HOM-136, live E2E): der Symptom-Tab rendert, aber
+    `WS.addSymptom`/`WS.addSymptomText`/`WS.undoSymptom` fehlten im
+    `WS`-Objekt. Das Panel sendete damit `type: undefined`, der Aufruf schlug
+    fehl und es wurde NICHTS geschrieben — Markup-Tests konnten das nicht
+    sehen, weil sie nur den gerenderten HTML-String prüfen.
+    """
+    base = _panel_base_source()
+    block = re.search(r"export const WS = \{(.*?)\n\};", base, re.S)
+    assert block, "WS-Objekt nicht gefunden"
+    defined = set(re.findall(r"^\s*([A-Za-z0-9_]+)\s*:", block.group(1), re.M))
+
+    used: set[str] = set()
+    for module in _WWW_DIR.glob("*.js"):
+        text = module.read_text(encoding="utf-8")
+        used |= set(re.findall(r"\bWS\.([A-Za-z0-9_]+)\b", text))
+
+    missing = sorted(used - defined)
+    assert not missing, f"WS-Kommandos ohne Definition: {missing}"

@@ -474,9 +474,23 @@ Bereiche bleiben deaktiviert.
 
 ---
 
-## Wave 11 — E2E (Pre-Release, Compose-Stack)
+## Wave 11 — E2E (Pre-Release, Compose-Stack) — ERLEDIGT
 
-Datei: `tests_e2e/test_symptoms_e2e.py` (neu)
+Datei: `tests_e2e/test_symptoms_e2e.py` (9 Tests; am 2026-12-05 gegen den
+Compose-Stack `docker compose -f docker-compose.e2e.yml up` ausgeführt)
+
+Erkenntnisse aus dem ersten echten Lauf (alle behoben):
+- Das Runner-Image ist **Python 3.10** → `datetime.UTC` nicht verfügbar.
+- `call_service` postet ohne `?return_response`; Services mit Response-Vertrag
+  (`export_csv`, `backup`) brauchen die Query explizit.
+- HA mappt `ServiceValidationError` über REST auf **HTTP 500** (nicht 400) —
+  dokumentiert in `tests_e2e/e2e_helpers.py`; der Test prüfte fälschlich 400.
+- `restore_backup` muss auf die Fixture-Person gescoped werden: die geteilte
+  Instanz sammelt fremde Personen, ein Voll-Backup ist ohne `person_map` nicht
+  mergebar.
+- `SHOW_KEYS` der Karte und die Tab-Erwartungen mussten die neuen Symptom-
+  Schalter/-Tabs aufnehmen.
+- Der Bootstrap schreibt `area_symptoms`/`area_labs` jetzt explizit.
 
 1. Service-Pfad schreibt Eintrag; Sensor-Update sichtbar.
 2. Freitext-Pfad bucht korrekt; Fehlerfall schreibt nichts.

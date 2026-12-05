@@ -131,6 +131,12 @@ export const WS = {
   undoLast: "health_o_mat/undo_last",
   saveMeasurement: "health_o_mat/save_measurement",
   setWellbeing: "health_o_mat/set_wellbeing",
+  // Symptome (REQ-HOM-136). Without these entries the panel sends
+  // `type: undefined`, the call fails and NOTHING is written — the whole
+  // symptom tab is dead while the markup still renders.
+  addSymptom: "health_o_mat/add_symptom",
+  addSymptomText: "health_o_mat/add_symptom_text",
+  undoSymptom: "health_o_mat/undo_symptom",
   // Laborwerte (REQ-HOM-122).
   addLabValue: "health_o_mat/add_lab_value",
   addLabReport: "health_o_mat/add_lab_report",

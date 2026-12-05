@@ -524,6 +524,33 @@ def _slug(entry: dict) -> str:
     return str(entry.get("person") or "").strip()
 
 
+def _filter_candidates(
+    backup: dict,
+    source_id: str,
+    explicit: dict[str, str],
+) -> set[str]:
+    """Alle Bezeichner, unter denen ein `persons`-Filter diese Quelle trifft.
+
+    Niedriggeschrieben und vergleichbar mit dem normalisierten Filter: die
+    Quelle-ID, ihr Personen-Slug und — falls ein `person_map` sie adressiert —
+    auch deren Schlüssel und Ziel. So bleibt der Filtervertrag (Slug, Quelle-ID,
+    `person_map`-Schlüssel, Ziel-ID) unabhängig davon, ob die Auflösung
+    erfolgreich war.
+    """
+    entry = backup.get("entries", {}).get(source_id)
+    entry = entry if isinstance(entry, dict) else {}
+    candidates = {source_id.lower()}
+    slug = _slug(entry)
+    if slug:
+        candidates.add(slug.lower())
+    for key, target in explicit.items():
+        mapped_slug = _slug(backup.get("entries", {}).get(key) or {})
+        if key == source_id or (slug and mapped_slug.lower() == slug.lower()):
+            candidates.add(key.lower())
+            candidates.add(target.lower())
+    return candidates
+
+
 def _resolve_persons(
     backup: dict,
     current_entries: dict[str, dict],
@@ -562,6 +589,11 @@ def _resolve_persons(
         explicit_lower[key.lower()] = target
 
     mapping: dict[str, str] = {}
+    # Resolution problems are collected per source and only reported when the
+    # `persons` filter actually selects that source — see below. A shared dev
+    # instance accumulates foreign persons whose ambiguity is irrelevant when
+    # the caller restores one specific person.
+    deferred: dict[str, str] = {}
     for source_id in source_ids:
         source_entry = backup["entries"].get(source_id)
         source_entry = source_entry if isinstance(source_entry, dict) else {}
@@ -574,7 +606,7 @@ def _resolve_persons(
         )
         if target is None:
             if not slug:
-                errors.append(
+                deferred[source_id] = (
                     f"Quelle '{source_id}' hat keinen Personennamen — person_map ist erforderlich"
                 )
                 continue
@@ -582,13 +614,13 @@ def _resolve_persons(
             if len(matches) == 1:
                 target = matches[0]
             elif not matches:
-                errors.append(
+                deferred[source_id] = (
                     f"Person '{slug}' (Quelle {source_id}) existiert im Ziel nicht — "
                     "person_map angeben (Personen werden nicht automatisch angelegt)"
                 )
                 continue
             else:
-                errors.append(
+                deferred[source_id] = (
                     f"Person '{slug}' ist im Ziel mehrdeutig "
                     f"({', '.join(sorted(matches))}) — person_map angeben"
                 )
@@ -608,19 +640,24 @@ def _resolve_persons(
         selected: list[tuple[str, str]] = []
         matched: set[str] = set()
         for source_id, target in resolved:
-            entry = backup["entries"].get(source_id) or {}
-            slug = _slug(entry)
-            candidates = {source_id.lower(), target.lower()}
-            if slug:
-                candidates.add(slug.lower())
+            candidates = _filter_candidates(backup, source_id, explicit_exact) | {target.lower()}
             hit = candidates & wanted
             if hit:
                 selected.append((source_id, target))
                 matched |= hit
-        unknown = sorted(wanted - matched)
-        for value in unknown:
+        # A source whose resolution failed is not "unknown": it may be exactly
+        # the person the caller selected, and then its failure MUST be reported
+        # (that is the pre-filter behaviour, kept intact).
+        for source_id, message in deferred.items():
+            hit = _filter_candidates(backup, source_id, explicit_exact) & wanted
+            if hit:
+                matched |= hit
+                errors.append(message)
+        for value in sorted(wanted - matched):
             errors.append(f"Unbekannte Person im Filter: '{value}'")
         resolved = selected
+    else:
+        errors.extend(deferred.values())
 
     if not resolved and not errors:
         errors.append("Keine Person für den Restore ausgewählt")
