@@ -416,6 +416,7 @@ def test_build_backup_document_shape():
             "readings": {"total": 0, "active": 0, "voided": 0},
             "wellbeing": {"total": 0, "active": 0, "voided": 0},
             "lab_readings": {"total": 0, "active": 0, "voided": 0},
+            "symptom_entries": {"total": 0, "active": 0, "voided": 0},
         }
     }
     assert document["entries"] == raw["entries"]
@@ -448,6 +449,7 @@ def test_build_backup_document_counts_voided_separately():
         "readings": {"total": 2, "active": 1, "voided": 1},
         "wellbeing": {"total": 2, "active": 1, "voided": 1},
         "lab_readings": {"total": 0, "active": 0, "voided": 0},
+        "symptom_entries": {"total": 0, "active": 0, "voided": 0},
     }
 
 
@@ -512,6 +514,7 @@ def test_async_backup_writes_all_persons(tmp_path, monkeypatch):
     assert document["version"] == 3
     assert document["schema"] == const_module.STORE_SCHEMA_VERSION
     assert document["lab_options"] == {}
+    assert document["symptom_options"] == {}
     assert set(document["entries"]) == {"e1", "e2"}
     assert document["persons"] == {"e1": "Max", "e2": "Caro"}
     assert document["counts"]["e1"]["drinks"] == {"total": 1, "active": 1, "voided": 0}
@@ -1788,7 +1791,9 @@ def test_export_csv_response_contract_lists_all_files_and_total_rows(tmp_path):
     assert result["dataset"] == "all"
     assert result["rows"] == 3
     assert result["filename"] == result["filenames"][0]
-    assert len(result["filenames"]) == 3
+    # Getränke + Blutdruck + Symptome + Laborwerte (das Symptom-CSV ist leer,
+    # wird aber wie die übrigen Datensätze geschrieben).
+    assert len(result["filenames"]) == 4
     assert all(os.sep not in name for name in result["filenames"])
 
 

@@ -18,6 +18,7 @@ from .const import (
     HISTORY_ATTRIBUTE_LIMIT,
     OPTION_LAB_CUSTOM_MARKERS,
     OPTION_LAB_REF_OVERRIDES,
+    OPTION_SYMPTOM_CUSTOM,
 )
 from .entity import HealthOMatEntity
 
@@ -53,6 +54,16 @@ async def async_setup_entry(hass, entry, async_add_entities) -> None:
     if active[areas.AREA_WELLBEING]:
         entities.append(WellbeingSinceSensor(coord, entry, store))
         entities.append(WellbeingScoreSensor(coord, entry, store))
+    if active[areas.AREA_SYMPTOMS]:
+        entities.extend(
+            [
+                SymptomsTodayLoadSensor(coord, entry, store),
+                SymptomsActiveSensor(coord, entry, store),
+                SymptomsTrendSensor(coord, entry, store),
+                SymptomsFrequencySensor(coord, entry, store),
+                SymptomLastSensor(coord, entry, store),
+            ]
+        )
     if active[areas.AREA_LABS]:
         custom_markers = entry.options.get(OPTION_LAB_CUSTOM_MARKERS)
         for marker_key, marker_def in logic.effective_lab_markers(custom_markers).items():
@@ -557,4 +568,177 @@ class LabValueSensor(HealthOMatSensor):
             "ref_min": ref_min,
             "ref_max": ref_max,
             "in_range": logic.lab_marker_in_range(value, ref_min, ref_max),
+        }
+
+
+# --- Symptome (REQ-HOM-136) -------------------------------------------------
+
+
+class HealthOMatSymptomSensor(HealthOMatSensor):
+    """Basis für Symptom-Sensoren: Einträge + effektiver Katalog je Person."""
+
+    def _entries(self) -> list:
+        return self._data.get("symptom_entries", [])
+
+    def _symptoms(self) -> dict:
+        return logic.effective_symptoms(self._entry.options.get(OPTION_SYMPTOM_CUSTOM))
+
+    def _reset_hour(self) -> int:
+        return self._entry.options.get("daily_reset_hour", 0)
+
+    def _active_hours(self) -> int:
+        return logic.symptom_active_hours_from_options(self._entry.options)
+
+
+class SymptomsTodayLoadSensor(HealthOMatSymptomSensor):
+    """Tagesbelastung = Summe der Intensitäten im laufenden Tracking-Tag."""
+
+    _attr_translation_key = "symptom_load_today"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:chart-bar"
+
+    def __init__(self, coordinator, entry, store) -> None:
+        super().__init__(coordinator, entry, store, "sensor_symptoms_today_load")
+
+    def _load(self) -> dict:
+        return logic.symptom_day_load(self._entries(), dt_util.now(), hour=self._reset_hour())
+
+    @property
+    def native_value(self) -> int:
+        return int(self._load()["load"])
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        load = self._load()
+        return {
+            "episodes": load["episodes"],
+            "max_intensity": load["max_intensity"],
+            "by_symptom": load["by_symptom"],
+        }
+
+
+class SymptomsActiveSensor(HealthOMatSymptomSensor):
+    """Anzahl gerade aktiver Symptome (explizites Ende + Auto-Auslaufen)."""
+
+    _attr_translation_key = "symptom_active"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:alert-circle-outline"
+
+    def __init__(self, coordinator, entry, store) -> None:
+        super().__init__(coordinator, entry, store, "sensor_symptoms_active")
+
+    def _active_list(self) -> list[dict]:
+        return logic.symptom_active(self._entries(), dt_util.now(), self._active_hours())
+
+    @property
+    def native_value(self) -> int:
+        return len(self._active_list())
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        symptoms = self._symptoms()
+        active = []
+        for item in self._active_list():
+            definition = symptoms.get(item["key"]) or {}
+            active.append(
+                {
+                    **item,
+                    "label": definition.get("name_de") or definition.get("name"),
+                }
+            )
+        return {"active": active, "active_window_hours": self._active_hours()}
+
+
+class SymptomsTrendSensor(HealthOMatSymptomSensor):
+    """7-Tage-Trend der Tagesbelastung in Prozent (Mindestdaten-Schutz)."""
+
+    _attr_translation_key = "symptom_trend"
+    _attr_native_unit_of_measurement = "%"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:chart-timeline-variant"
+
+    def __init__(self, coordinator, entry, store) -> None:
+        super().__init__(coordinator, entry, store, "sensor_symptoms_trend")
+
+    def _trend(self) -> dict | None:
+        return logic.symptom_trend(self._entries(), dt_util.now())
+
+    @property
+    def native_value(self) -> float | None:
+        trend = self._trend()
+        return None if trend is None else trend["percent"]
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        trend = self._trend()
+        if trend is None:
+            return {}
+        return {"avg_recent": trend["avg_recent"], "avg_previous": trend["avg_previous"]}
+
+
+class SymptomsFrequencySensor(HealthOMatSymptomSensor):
+    """Episoden der letzten 30 Tage (+ betroffene Tage je Symptom)."""
+
+    _attr_translation_key = "symptom_frequency"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:counter"
+
+    _WINDOW_DAYS = 30
+
+    def __init__(self, coordinator, entry, store) -> None:
+        super().__init__(coordinator, entry, store, "sensor_symptoms_frequency")
+
+    def _frequency(self) -> dict:
+        return logic.symptom_frequency(self._entries(), dt_util.now(), self._WINDOW_DAYS)
+
+    @property
+    def native_value(self) -> int:
+        return sum(item["episodes"] for item in self._frequency().values())
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        frequency = self._frequency()
+        return {
+            "by_symptom": frequency,
+            "days_affected": logic.symptom_days_affected(
+                self._entries(), dt_util.now(), self._WINDOW_DAYS
+            ),
+            "window_days": self._WINDOW_DAYS,
+        }
+
+
+class SymptomLastSensor(HealthOMatSymptomSensor):
+    """Zuletzt erfasstes Symptom als String (für Automationen/Templates)."""
+
+    _attr_translation_key = "symptom_last"
+    _attr_icon = "mdi:alert-outline"
+
+    def __init__(self, coordinator, entry, store) -> None:
+        super().__init__(coordinator, entry, store, "sensor_symptom_last")
+
+    def _last(self) -> dict | None:
+        entries = [item for item in self._entries() if isinstance(item, dict)]
+        if not entries:
+            return None
+        return max(
+            entries,
+            key=lambda item: (str(item.get("ts") or ""), str(item.get("created_at") or "")),
+        )
+
+    @property
+    def native_value(self) -> str | None:
+        last = self._last()
+        return None if last is None else last.get("symptom_key")
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        last = self._last()
+        if last is None:
+            return {}
+        definition = self._symptoms().get(last.get("symptom_key")) or {}
+        return {
+            "intensity": last.get("intensity"),
+            "at": last.get("ts"),
+            "note": last.get("note"),
+            "symptom_label": definition.get("name_de") or definition.get("name"),
         }

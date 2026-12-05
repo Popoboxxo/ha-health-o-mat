@@ -319,6 +319,21 @@
       },
       "lab_hba1c": {
         "name": "HbA1c"
+      },
+      "symptom_load_today": {
+        "name": "Symptom-Belastung heute"
+      },
+      "symptom_active": {
+        "name": "Aktive Symptome"
+      },
+      "symptom_trend": {
+        "name": "Symptom-Trend"
+      },
+      "symptom_frequency": {
+        "name": "Symptom-Häufigkeit"
+      },
+      "symptom_last": {
+        "name": "Letztes Symptom"
       }
     },
     "binary_sensor": {
@@ -398,6 +413,12 @@
       },
       "report_excellent": {
         "name": "Melden: Ausgezeichnet"
+      },
+      "symptom_log": {
+        "name": "Symptom melden"
+      },
+      "symptom_clear": {
+        "name": "Symptom beendet"
       }
     },
     "select": {
@@ -415,6 +436,27 @@
           "great": "Großartig",
           "excellent": "Ausgezeichnet"
         }
+      },
+      "symptom_picker": {
+        "name": "Symptom",
+        "state": {
+          "headache": "Kopfschmerz",
+          "nausea": "Übelkeit",
+          "dizziness": "Schwindel",
+          "fatigue": "Erschöpfung",
+          "pain": "Schmerz",
+          "cramps": "Krämpfe",
+          "palpitations": "Herzstolpern",
+          "shortness_of_breath": "Atemnot",
+          "fever": "Fieber",
+          "sore_throat": "Halsschmerzen",
+          "cough": "Husten",
+          "rash": "Hautausschlag",
+          "itching": "Juckreiz",
+          "insomnia": "Schlafstörung",
+          "anxiety": "Unruhe",
+          "mood_swing": "Stimmungstief"
+        }
       }
     },
     "text": {
@@ -423,6 +465,9 @@
       },
       "measurement_note": {
         "name": "Mess-Notiz"
+      },
+      "symptom_freetext": {
+        "name": "Symptom buchen (Freitext)"
       }
     },
     "number": {
@@ -449,6 +494,9 @@
       },
       "wellbeing_input": {
         "name": "Wohlbefinden-Eingabe"
+      },
+      "symptom_intensity": {
+        "name": "Symptom-Intensität"
       }
     }
   },
@@ -694,6 +742,46 @@
         "marker": {
           "name": "Marker",
           "description": "Stabiler Marker-Schlüssel, dessen letzter Wert entfernt wird."
+        }
+      }
+    },
+    "add_symptom": {
+      "name": "Symptom erfassen",
+      "description": "Speichert ein Symptom-Ereignis mit Zeitpunkt, Intensität (0–10) und optionaler Notiz. Intensität 0 beendet das Symptom explizit und zählt weder als Episode noch in die Tagesbelastung.",
+      "fields": {
+        "person": {
+          "name": "Person",
+          "description": "Name der Person (leer = einzige konfigurierte Person)."
+        },
+        "symptom": {
+          "name": "Symptom",
+          "description": "Katalog-Key, eigener Symptom-Name oder Alias (z. B. Kopfschmerz, Übelkeit)."
+        },
+        "intensity": {
+          "name": "Intensität",
+          "description": "Ausprägung von 0 (nicht mehr vorhanden) bis 10 (sehr stark)."
+        },
+        "note": {
+          "name": "Notiz",
+          "description": "Freitext-Notiz zum Ereignis (optional, max. 255 Zeichen)."
+        },
+        "source": {
+          "name": "Quelle",
+          "description": "Freier Herkunfts-Tag (optional)."
+        },
+        "ts": {
+          "name": "Zeitpunkt",
+          "description": "Zeitpunkt der Erfassung als ISO 8601. Leer = jetzt. Höchstens 5 Minuten in der Zukunft, nicht vor 1900."
+        }
+      }
+    },
+    "remove_last_symptom": {
+      "name": "Letztes Symptom löschen",
+      "description": "Entfernt das zuletzt erfasste aktive Symptom-Ereignis (Undo). Der Eintrag wird als gelöscht markiert und bleibt im Verlauf wiederherstellbar.",
+      "fields": {
+        "person": {
+          "name": "Person",
+          "description": "Name der Person (leer = einzige konfigurierte Person)."
         }
       }
     }
@@ -1110,7 +1198,35 @@
     "ui_panel_lab_report_discard": "Diesen Bericht verwerfen",
     "ui_panel_lab_report_discard_confirm": "Diesen Bericht mit {count} Werten verwerfen?",
     "ui_panel_lab_report_row_hint": "Zeile {row}",
-    "ui_panel_val_lab_value": "Bitte Marker und einen numerischen Wert angeben."
+    "ui_panel_val_lab_value": "Bitte Marker und einen numerischen Wert angeben.",
+    "ui_common_area_symptoms": "Symptome",
+    "ui_panel_tab_symptoms": "Symptome",
+    "ui_panel_symptom_question": "Was bemerkst du?",
+    "ui_panel_symptom_load": "Belastung heute",
+    "ui_panel_symptom_episodes": "Episoden",
+    "ui_panel_symptom_trend": "7-Tage-Trend",
+    "ui_panel_symptom_active_count": "Aktiv",
+    "ui_panel_symptom_active_title": "Aktive Symptome",
+    "ui_panel_symptom_none_active": "Aktuell ist kein Symptom aktiv.",
+    "ui_panel_symptom_intensity": "Intensität",
+    "ui_panel_symptom_note": "Notiz (optional)",
+    "ui_panel_symptom_report": "Melden",
+    "ui_panel_symptom_clear": "Beendet",
+    "ui_panel_symptom_pick": "Symptom",
+    "ui_panel_symptom_active_until": "aktiv bis",
+    "ui_panel_symptom_history_title": "Symptom-Verlauf",
+    "ui_panel_symptom_frequency_title": "Häufigkeit (30 Tage)",
+    "ui_panel_symptom_frequency_symptom": "Symptom",
+    "ui_panel_symptom_frequency_episodes": "Episoden",
+    "ui_panel_symptom_frequency_days": "Tage",
+    "ui_panel_symptom_frequency_empty": "Keine Symptome in den letzten 30 Tagen.",
+    "ui_panel_symptom_correlation_hint": "Tipp: Stelle die Symptom-Belastung im Verlaufsgraphen zusammen mit Trinken, Koffein, Blutdruck oder Wohlbefinden dar, um Zusammenhänge zu sehen.",
+    "ui_panel_symptom_disclaimer": "Symptome werden gezählt, nicht bewertet. Keine medizinische Beratung.",
+    "ui_panel_symptom_empty": "Noch kein Symptom erfasst.",
+    "ui_admin_symptom_active_hours": "Symptom gilt als aktiv für (Stunden)",
+    "ui_admin_symptom_active_hours_hint": "Ein Symptom ohne neuen Eintrag ist nach dieser Zeit automatisch nicht mehr aktiv (1–72 Stunden). Der explizite „Beendet“-Eintrag beendet es immer sofort.",
+    "ui_admin_symptom_custom": "Eigene Symptome",
+    "ui_admin_symptom_custom_hint": "Name und optionales Icon eigener Symptome."
   },
   "exceptions": {
     "no_person_configured": {
@@ -1217,6 +1333,15 @@
     },
     "config_flow_failed": {
       "message": "Der Einrichtungsdialog konnte nicht gestartet werden."
+    },
+    "unknown_symptom": {
+      "message": "Unbekanntes Symptom {symptom}."
+    },
+    "invalid_intensity": {
+      "message": "Ungültige Intensität (erwartet 0–10)."
+    },
+    "symptom_ambiguous": {
+      "message": "Symptom {symptom} ist mehrdeutig."
     }
   },
   "issues": {

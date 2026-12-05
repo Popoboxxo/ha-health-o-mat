@@ -13,6 +13,17 @@ from .const import DOMAIN, OPTION_LAB_CUSTOM_MARKERS
 from .logic import csv_filename, drinks_csv_rows, effective_lab_markers, rows_to_csv_string
 from .store import HealthOMatStore
 
+_SYMPTOMS_HEADER = [
+    "zeitstempel",
+    "person",
+    "symptom",
+    "intensitaet",
+    "notiz",
+    "erfasst_am",
+    "voided_at",
+    "void_reason",
+]
+
 _LAB_VALUES_HEADER = [
     "zeitstempel",
     "person",
@@ -79,18 +90,20 @@ async def async_export_csv(
     dataset = call.data.get("dataset", "all")
     now = dt_util.now()
 
-    def _combined(eid: str) -> tuple[list, list, list]:
-        """Aktive Getränke/Readings + alle Laborwerte (inkl. voided), mit Archiv."""
+    def _combined(eid: str) -> tuple[list, list, list, list]:
+        """Aktive Getränke/Readings/Symptome + alle Laborwerte, mit Archiv."""
         drinks = list(store.active_drinks(eid))
         readings = list(store.active_readings(eid))
+        symptoms = list(store.active_symptom_entries(eid))
         # REQ-HOM-129: Laborwerte werden inkl. voideter Zeilen exportiert
         # (Retention/Grund nachvollziehbar). Getränke/BD bleiben "nur aktive".
         lab_readings = list(store.entry(eid).get("lab_readings") or [])
         if archive_store is not None and eid in archive_store.all_entries():
             drinks += list(archive_store.active_drinks(eid))
             readings += list(archive_store.active_readings(eid))
+            symptoms += list(archive_store.active_symptom_entries(eid))
             # Das Retention-Archiv kennt (aktuell) keine Laborwerte.
-        return drinks, readings, lab_readings
+        return drinks, readings, lab_readings, symptoms
 
     def _lab_markers(eid: str) -> dict[str, dict]:
         """Katalog- + Custom-Marker der Person (für die `kategorie`-Spalte)."""
@@ -120,7 +133,7 @@ async def async_export_csv(
         for eid in entry_ids:
             data = store.all_entries()[eid]
             person = data.get("person") or "Person"
-            drinks, readings, lab_readings = _combined(eid)
+            drinks, readings, lab_readings, symptoms = _combined(eid)
             if dataset in ("drinks", "all"):
                 rows = drinks_csv_rows(drinks, person)
                 name = csv_filename("drinks", person, now)
@@ -149,6 +162,27 @@ async def async_export_csv(
                     for row in rows[1:]:
                         buf += ";".join(str(c) for c in row) + "\n"
                     f.write(buf)
+                written.append(path)
+                rows_total += len(rows) - 1
+            if dataset in ("symptoms", "all"):
+                rows = [list(_SYMPTOMS_HEADER)]
+                for entry in sorted(symptoms, key=lambda x: x.get("ts", "")):
+                    rows.append(
+                        [
+                            entry.get("ts", ""),
+                            person,
+                            entry.get("symptom_key", ""),
+                            str(entry.get("intensity", "")),
+                            entry.get("note") or "",
+                            entry.get("created_at") or "",
+                            entry.get("voided_at") or "",
+                            entry.get("void_reason") or "",
+                        ]
+                    )
+                name = csv_filename("symptoms", person, now)
+                path = os.path.join(export_dir, name)
+                with open(path, "w", encoding="utf-8-sig", newline="") as f:
+                    f.write(rows_to_csv_string(rows))
                 written.append(path)
                 rows_total += len(rows) - 1
             if dataset in ("lab_values", "all"):

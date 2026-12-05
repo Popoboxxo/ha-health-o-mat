@@ -360,14 +360,26 @@ def test_list_persons_returns_entries_sorted_with_device_id(monkeypatch):
             "display_name": "Caro",
             "device_id": "dev-e1",
             "person_slug": "caro",
-            "areas": {"drink": True, "bp": True, "wellbeing": True, "labs": True},
+            "areas": {
+                "drink": True,
+                "bp": True,
+                "wellbeing": True,
+                "symptoms": True,
+                "labs": True,
+            },
         },
         {
             "entry_id": "e2",
             "display_name": "Max",
             "device_id": "dev-e2",
             "person_slug": "Max",
-            "areas": {"drink": True, "bp": True, "wellbeing": True, "labs": True},
+            "areas": {
+                "drink": True,
+                "bp": True,
+                "wellbeing": True,
+                "symptoms": True,
+                "labs": True,
+            },
         },
     ]
 
@@ -383,7 +395,13 @@ def test_list_persons_includes_slug_and_areas(monkeypatch):
 
     assert person["person_slug"] == "caro"  # entry.data["person"], NICHT der Anzeigename
     assert person["person_slug"] != person["display_name"]
-    assert person["areas"] == {"drink": True, "bp": False, "wellbeing": True, "labs": True}
+    assert person["areas"] == {
+        "drink": True,
+        "bp": False,
+        "wellbeing": True,
+        "symptoms": True,
+        "labs": True,
+    }
 
 
 def test_list_persons_without_device(monkeypatch):
@@ -481,7 +499,13 @@ def test_panel_data_full_payload(monkeypatch):
     assert payload["entry_id"] == "e1"
     assert payload["person"] == "Caro"
     assert payload["person_slug"] == "Caro"
-    assert payload["areas"] == {"drink": True, "bp": True, "wellbeing": True, "labs": True}
+    assert payload["areas"] == {
+        "drink": True,
+        "bp": True,
+        "wellbeing": True,
+        "symptoms": True,
+        "labs": True,
+    }
     assert payload["goal_ml"] == 2000
     assert payload["reset_hour"] == 4
 
@@ -629,7 +653,13 @@ def test_panel_data_carries_slug_and_areas(monkeypatch):
 
     assert payload is not None
     assert payload["person_slug"] == "caro"
-    assert payload["areas"] == {"drink": False, "bp": True, "wellbeing": True, "labs": True}
+    assert payload["areas"] == {
+        "drink": False,
+        "bp": True,
+        "wellbeing": True,
+        "symptoms": True,
+        "labs": True,
+    }
 
 
 # Top-Level-Vertrag des Panel-Payloads (additiv erweitert um `quick_drinks`).
@@ -649,6 +679,7 @@ _PANEL_TOP_LEVEL_KEYS = {
     "quick_drinks",
     "wellbeing_confirm",
     "lab_hide_panel_disclaimer",
+    "symptoms",
     "labs",
     "entities",
 }
@@ -824,6 +855,8 @@ _ALL_COMMANDS = (
     ws_api.COMMAND_ADD_LAB_REPORT,
     ws_api.COMMAND_REMOVE_LAB_REPORT,
     ws_api.COMMAND_REMOVE_LAST_LAB_VALUE,
+    ws_api.COMMAND_ADD_SYMPTOM,
+    ws_api.COMMAND_UNDO_SYMPTOM,
     ws_api.COMMAND_SET_WELLBEING,
     ws_api.COMMAND_SUBSCRIBE,
     ws_api.COMMAND_GET_UI_SETTINGS,
@@ -1219,7 +1252,13 @@ def test_list_persons_handler_sends_result(monkeypatch):
                         "display_name": "Caro",
                         "device_id": None,
                         "person_slug": "Caro",
-                        "areas": {"drink": True, "bp": True, "wellbeing": True, "labs": True},
+                        "areas": {
+                            "drink": True,
+                            "bp": True,
+                            "wellbeing": True,
+                            "symptoms": True,
+                            "labs": True,
+                        },
                     }
                 ]
             },
@@ -2075,7 +2114,13 @@ def test_get_settings_returns_options_in_options_flow_shape():
                 "enable_sidebar_panel": True,
                 "wellbeing_confirm": False,
                 "audit_limit": 1000,
-                "areas": {"drink": True, "bp": True, "wellbeing": True, "labs": True},
+                "areas": {
+                    "drink": True,
+                    "bp": True,
+                    "wellbeing": True,
+                    "symptoms": True,
+                    "labs": True,
+                },
                 # REQ-HOM-122: additive Lab-Felder + read-only Katalog.
                 "lab_custom_markers": [],
                 "lab_default_units": {},
@@ -2093,6 +2138,10 @@ def test_get_settings_returns_options_in_options_flow_shape():
                     for key, marker in ws_api.logic.effective_lab_markers().items()
                 },
                 "lab_units": list(const.LAB_UNITS),
+                # REQ-HOM-136: Symptome (Custom normalisiert, Fenster, Disclaimer).
+                "symptom_custom": [],
+                "symptom_active_hours": 12,
+                "symptom_hide_panel_disclaimer": False,
             },
         )
     ]
@@ -2138,6 +2187,7 @@ def test_get_settings_includes_areas_default_all_active():
         "drink": True,
         "bp": True,
         "wellbeing": True,
+        "symptoms": True,
         "labs": True,
     }
 
@@ -2150,6 +2200,7 @@ def test_get_settings_reflects_disabled_area():
         "drink": True,
         "bp": True,
         "wellbeing": False,
+        "symptoms": True,
         "labs": True,
     }
 
@@ -2174,11 +2225,18 @@ def test_set_settings_persists_areas():
 
     assert connection.errors == []
     stored = hass.config_entries.updates[0]["options"]["areas"]
-    assert stored == {"drink": False, "bp": True, "wellbeing": True, "labs": True}
+    assert stored == {
+        "drink": False,
+        "bp": True,
+        "wellbeing": True,
+        "symptoms": True,
+        "labs": True,
+    }
     assert connection.results[0][1]["areas"] == {
         "drink": False,
         "bp": True,
         "wellbeing": True,
+        "symptoms": True,
         "labs": True,
     }
 
@@ -2322,6 +2380,10 @@ def test_set_settings_persists_via_async_update_entry_and_fires_listener():
         "lab_default_units_factory",
         "lab_allowed_units",
         "lab_units",
+        # REQ-HOM-136: Symptom-Einstellungen.
+        "symptom_custom",
+        "symptom_active_hours",
+        "symptom_hide_panel_disclaimer",
     }
 
 
@@ -2694,7 +2756,13 @@ def test_export_csv_unknown_dataset_sends_error():
 def test_req_hom_122_export_datasets_include_lab_values():
     """[REQ-HOM-122] Der WS-Export kennt den `lab_values`-Datensatz."""
     assert "lab_values" in ws_api.EXPORT_DATASETS
-    assert set(ws_api.EXPORT_DATASETS) == {"drinks", "blood_pressure", "lab_values", "all"}
+    assert set(ws_api.EXPORT_DATASETS) == {
+        "drinks",
+        "blood_pressure",
+        "symptoms",
+        "lab_values",
+        "all",
+    }
 
 
 def test_req_hom_122_export_csv_forwards_lab_values_dataset():
@@ -3534,11 +3602,18 @@ def test_m2a_panel_data_keeps_contract_keys_with_voided_entries(monkeypatch):
         "quick_drinks",
         "wellbeing_confirm",
         "lab_hide_panel_disclaimer",
+        "symptoms",
         "labs",
         "entities",
     }
     assert payload["goal_ml"] == 2000
-    assert payload["areas"] == {"drink": True, "bp": True, "wellbeing": True, "labs": True}
+    assert payload["areas"] == {
+        "drink": True,
+        "bp": True,
+        "wellbeing": True,
+        "symptoms": True,
+        "labs": True,
+    }
     assert payload["today"]["percent"] == 15.0
 
 
@@ -3981,7 +4056,7 @@ def test_list_history_unknown_kind_lists_lab_values_exactly_once():
 
     message = connection.errors[0][2]
     assert message.count("lab_values") == 1
-    assert "wellbeing, lab_values" in message
+    assert "wellbeing, symptoms, lab_values" in message
 
 
 def test_void_and_restore_entry_lab_values_delegate_and_refresh(monkeypatch):
@@ -4644,7 +4719,13 @@ def test_set_settings_partial_areas_keeps_disabled_keys():
 
     assert connection.errors == []
     stored = hass.config_entries.updates[0]["options"]["areas"]
-    assert stored == {"drink": False, "bp": True, "wellbeing": False, "labs": True}
+    assert stored == {
+        "drink": False,
+        "bp": True,
+        "wellbeing": False,
+        "symptoms": True,
+        "labs": True,
+    }
     assert connection.results[0][1]["areas"] == stored
 
 
@@ -6233,7 +6314,10 @@ def test_req_hom_127_undo_errors_carry_code(monkeypatch):
         connection,
         31,
         "invalid_undo_kind",
-        {"kind": "tea", "allowed": "blood_pressure, drink, drinks, wellbeing"},
+        {
+            "kind": "tea",
+            "allowed": "blood_pressure, drink, drinks, symptom, symptoms, wellbeing",
+        },
         ha_code="invalid_format",
     )
 

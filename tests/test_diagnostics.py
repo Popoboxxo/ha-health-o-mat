@@ -137,6 +137,9 @@ def test_redact_contains_only_allowed_fields():
         "wellbeing_entries": 2,
         "wellbeing_active": 2,
         "wellbeing_voided": 0,
+        "symptom_entries": 0,
+        "symptom_active": 0,
+        "symptom_voided": 0,
         "audit_events": 0,
     }
 
@@ -183,6 +186,9 @@ def test_redact_tolerates_missing_store_entry():
         "wellbeing_entries": 0,
         "wellbeing_active": 0,
         "wellbeing_voided": 0,
+        "symptom_entries": 0,
+        "symptom_active": 0,
+        "symptom_voided": 0,
         "audit_events": 0,
     }
     assert out["store"]["available"] is False
@@ -357,6 +363,9 @@ def test_counters_split_total_active_voided_and_audit():
         "wellbeing_entries": 2,
         "wellbeing_active": 1,
         "wellbeing_voided": 1,
+        "symptom_entries": 0,
+        "symptom_active": 0,
+        "symptom_voided": 0,
         "audit_events": 2,
     }
     blob = _blob(out)

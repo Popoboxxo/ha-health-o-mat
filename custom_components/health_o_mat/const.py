@@ -14,7 +14,8 @@ STORE_VERSION = 1
 # v4 = +id/created_at/voided_* je Eintrag, +wellbeing_entries, +audit_log
 #      (Korrigierbarkeit/Audit, REQ-HOM-115)
 # v5 = +lab_readings je Person (Laborwerte, REQ-HOM-122)
-STORE_SCHEMA_VERSION = 5
+# v6 = +symptom_entries je Person (Symptome, REQ-HOM-136)
+STORE_SCHEMA_VERSION = 6
 
 # Audit-Log: Default-Cap an Ereignissen je Person (0 = unbegrenzt).
 DEFAULT_AUDIT_LIMIT = 1000
@@ -157,6 +158,149 @@ WELLBEING_IMAGES_OPTION = "wellbeing_images"
 # Options-Schlüssel (REQ-HOM-114): Wohlbefinden-Auswahl erst nach Bestätigung
 # übernehmen. Default aus = bisheriges Sofort-Verhalten.
 OPTION_WELLBEING_CONFIRM = "wellbeing_confirm"
+
+# --- Symptome (REQ-HOM-136) --------------------------------------------------
+# Kuratierter Symptom-Katalog je Person. Die REIHENFOLGE ist nur die
+# Picker-Reihenfolge — anders als bei WELLBEING_STATES ist der Index HIER
+# KEINE Skala (die Intensität liefert der Nutzer mit 0–10). Keys sind stabil,
+# nicht umbenennen: sie landen in Store-Daten, History und CSV (aber bewusst
+# NICHT in unique_ids — es gibt keine Entity pro Symptom).
+SYMPTOMS: list[dict] = [
+    {
+        "key": "headache",
+        "name_de": "Kopfschmerz",
+        "name_en": "Headache",
+        "icon": "mdi:head",
+        "aliases": ["Kopfschmerzen", "Kopfweh"],
+    },
+    {
+        "key": "nausea",
+        "name_de": "Übelkeit",
+        "name_en": "Nausea",
+        "icon": "mdi:stomach",
+        "aliases": ["Übel"],
+    },
+    {
+        "key": "dizziness",
+        "name_de": "Schwindel",
+        "name_en": "Dizziness",
+        "icon": "mdi:rotate-3d-variant",
+        "aliases": ["Schwindelgefühl"],
+    },
+    {
+        "key": "fatigue",
+        "name_de": "Erschöpfung",
+        "name_en": "Fatigue",
+        "icon": "mdi:sleep",
+        "aliases": ["Müdigkeit", "Müde", "Erschöpft"],
+    },
+    {
+        "key": "pain",
+        "name_de": "Schmerz",
+        "name_en": "Pain",
+        "icon": "mdi:flash",
+        "aliases": ["Schmerzen"],
+    },
+    {
+        "key": "cramps",
+        "name_de": "Krämpfe",
+        "name_en": "Cramps",
+        "icon": "mdi:arm-flex",
+        "aliases": ["Krampf"],
+    },
+    {
+        "key": "palpitations",
+        "name_de": "Herzstolpern",
+        "name_en": "Palpitations",
+        "icon": "mdi:heart-pulse",
+        "aliases": ["Herzrasen", "Herzklopfen"],
+    },
+    {
+        "key": "shortness_of_breath",
+        "name_de": "Atemnot",
+        "name_en": "Shortness of breath",
+        "icon": "mdi:lungs",
+        "aliases": ["Kurzatmigkeit"],
+    },
+    {
+        "key": "fever",
+        "name_de": "Fieber",
+        "name_en": "Fever",
+        "icon": "mdi:thermometer",
+        "aliases": [],
+    },
+    {
+        "key": "sore_throat",
+        "name_de": "Halsschmerzen",
+        "name_en": "Sore throat",
+        "icon": "mdi:account-voice",
+        "aliases": ["Halsschmerz"],
+    },
+    {
+        "key": "cough",
+        "name_de": "Husten",
+        "name_en": "Cough",
+        "icon": "mdi:account-voice",
+        "aliases": [],
+    },
+    {
+        "key": "rash",
+        "name_de": "Hautausschlag",
+        "name_en": "Rash",
+        "icon": "mdi:hand-back-left",
+        "aliases": ["Ausschlag"],
+    },
+    {
+        "key": "itching",
+        "name_de": "Juckreiz",
+        "name_en": "Itching",
+        "icon": "mdi:hand-back-left",
+        "aliases": ["Jucken"],
+    },
+    {
+        "key": "insomnia",
+        "name_de": "Schlafstörung",
+        "name_en": "Insomnia",
+        "icon": "mdi:bed-empty",
+        "aliases": ["Schlaflosigkeit"],
+    },
+    {
+        "key": "anxiety",
+        "name_de": "Unruhe",
+        "name_en": "Anxiety",
+        "icon": "mdi:emoticon-neutral-outline",
+        "aliases": ["Angst"],
+    },
+    {
+        "key": "mood_swing",
+        "name_de": "Stimmungstief",
+        "name_en": "Low mood",
+        "icon": "mdi:weather-rainy",
+        "aliases": ["Stimmungsschwankung", "Niedergeschlagen"],
+    },
+]
+
+# Intensitätsskala (konsistent mit dem Wohlbefinden-Score 1–10, hier 0–10).
+# 0 = "nicht (mehr) vorhanden" — ein solcher Eintrag beendet das Symptom
+# explizit und zählt weder als Episode noch in die Tagesbelastung.
+SYMPTOM_INTENSITY_MIN = 0
+SYMPTOM_INTENSITY_MAX = 10
+# Default, wenn der Freitext keine Zahl enthält (Skalenmitte).
+SYMPTOM_DEFAULT_INTENSITY = 5
+SYMPTOM_NOTE_MAX_LEN = 255
+
+# Automatisches Auslaufen (D7): ein Symptom ohne neuen Eintrag gilt nach
+# dieser Zeit als nicht mehr aktiv. Reine Leseregel — es wird NICHTS in den
+# Store geschrieben. Pro Person über Options konfigurierbar.
+DEFAULT_SYMPTOM_ACTIVE_HOURS = 12
+MIN_SYMPTOM_ACTIVE_HOURS = 1
+MAX_SYMPTOM_ACTIVE_HOURS = 72
+
+# Options-Schlüssel (entry.options): eigene Symptome, Auslauf-Fenster,
+# Panel-Disclaimer (Default false = sichtbar, Muster OPTION_LAB_HIDE_*).
+OPTION_SYMPTOM_CUSTOM = "symptom_custom"
+OPTION_SYMPTOM_ACTIVE_HOURS = "symptom_active_hours"
+OPTION_SYMPTOM_HIDE_DISCLAIMER = "symptom_hide_panel_disclaimer"
 
 # --- Benachrichtigungen (REQ-HOM-118) ---------------------------------------
 # Options-Schlüssel der genesteten Erinnerungs-/Berichtsstrukturen. Beide

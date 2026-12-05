@@ -27,6 +27,9 @@ from .const import (
     OPTION_LAB_HIDE_PANEL_DISCLAIMER,
     OPTION_LAB_REF_OVERRIDES,
     OPTION_LAB_RETENTION_MONTHS,
+    OPTION_SYMPTOM_ACTIVE_HOURS,
+    OPTION_SYMPTOM_CUSTOM,
+    OPTION_SYMPTOM_HIDE_DISCLAIMER,
 )
 from .store import HealthOMatStore
 
@@ -72,6 +75,7 @@ def _entry_counts(entry: Any) -> dict[str, dict[str, int]]:
         "readings": _list_counts(data.get("readings")),
         "wellbeing": wellbeing,
         "lab_readings": _list_counts(data.get("lab_readings")),
+        "symptom_entries": _list_counts(data.get("symptom_entries")),
     }
 
 
@@ -97,6 +101,7 @@ def build_backup_document(
     created: datetime,
     archive_data: dict | None = None,
     lab_options: dict | None = None,
+    symptom_options: dict | None = None,
 ) -> dict:
     """Versioniertes Backup-Dokument aus den rohen Store-Daten (HA-frei).
 
@@ -146,6 +151,10 @@ def build_backup_document(
         "archive_counts": _archive_counts(archive_data),
         "archive_entries": copy.deepcopy(archive_entries),
         "lab_options": copy.deepcopy(lab_options) if isinstance(lab_options, dict) else {},
+        # Additiv (REQ-HOM-136): Custom-Symptome + Aktivitätsfenster je Person.
+        "symptom_options": (
+            copy.deepcopy(symptom_options) if isinstance(symptom_options, dict) else {}
+        ),
     }
 
 
@@ -159,6 +168,7 @@ _BACKUP_DATASET_NAMES: dict[str, str] = {
     "drinks": "drinks",
     "readings": "blood_pressure",
     "wellbeing": "wellbeing",
+    "symptom_entries": "symptoms",
     "lab_readings": "lab_values",
 }
 
@@ -231,11 +241,24 @@ async def async_backup(
         }
         for entry in hass.config_entries.async_entries(DOMAIN)
     }
+    symptom_options = {
+        entry.entry_id: {
+            OPTION_SYMPTOM_CUSTOM: entry.options.get(OPTION_SYMPTOM_CUSTOM, []),
+            OPTION_SYMPTOM_ACTIVE_HOURS: int(
+                entry.options.get(OPTION_SYMPTOM_ACTIVE_HOURS, 0) or 0
+            ),
+            OPTION_SYMPTOM_HIDE_DISCLAIMER: bool(
+                entry.options.get(OPTION_SYMPTOM_HIDE_DISCLAIMER, False)
+            ),
+        }
+        for entry in hass.config_entries.async_entries(DOMAIN)
+    }
     document = build_backup_document(
         store.raw_data(),
         now,
         archive_store.raw_data() if archive_store is not None else None,
         lab_options=lab_options,
+        symptom_options=symptom_options,
     )
     path = await async_write_backup_document(hass, document, prefix="backup")
 

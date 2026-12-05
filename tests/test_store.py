@@ -1849,7 +1849,9 @@ def test_req_hom_122_migrate_v4_to_v5_adds_empty_lab_readings():
     data = {"schema": 4, "entries": {"e1": {"drinks": [], "readings": []}}}
     migrated = migrate_store_data(data)
     assert migrated["entries"]["e1"]["lab_readings"] == []
-    assert migrated["schema"] == 5
+    # v6 (REQ-HOM-136) folgt direkt auf v5 in derselben Kette.
+    assert migrated["entries"]["e1"]["symptom_entries"] == []
+    assert migrated["schema"] == 6
 
 
 def test_req_hom_122_migrate_v4_to_v5_is_idempotent():

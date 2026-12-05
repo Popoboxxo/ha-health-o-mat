@@ -48,6 +48,7 @@ from .const import (
     DEFAULT_AUDIT_LIMIT,
     DOMAIN,
     OPTION_LAB_CUSTOM_MARKERS,
+    OPTION_SYMPTOM_CUSTOM,
     STORE_SCHEMA_VERSION,
 )
 from .entity import signal_refresh
@@ -64,11 +65,18 @@ from .store import (
 _LOGGER = logging.getLogger(__name__)
 
 RESTORE_MODES: tuple[str, ...] = ("merge", "replace")
-DATASETS: tuple[str, ...] = ("drinks", "blood_pressure", "wellbeing", "lab_values")
+DATASETS: tuple[str, ...] = (
+    "drinks",
+    "blood_pressure",
+    "wellbeing",
+    "symptoms",
+    "lab_values",
+)
 DATASET_LIST: dict[str, str] = {
     "drinks": "drinks",
     "blood_pressure": "readings",
     "wellbeing": "wellbeing_entries",
+    "symptoms": "symptom_entries",
     "lab_values": "lab_readings",
 }
 _DATASET_ALIASES: dict[str, str] = {
@@ -81,6 +89,9 @@ _DATASET_ALIASES: dict[str, str] = {
     "wellbeing_entries": "wellbeing",
     "lab_values": "lab_values",
     "lab_value": "lab_values",
+    "symptom": "symptoms",
+    "symptoms": "symptoms",
+    "symptom_entries": "symptoms",
     "lab_readings": "lab_values",
 }
 REPLACE_CONFIRM = "REPLACE"
@@ -215,6 +226,7 @@ class RestorePlan:
     audit_imports: dict[str, list[dict]] = field(default_factory=dict, repr=False)
     affected_targets: list[str] = field(default_factory=list, repr=False)
     lab_custom_markers_by_target: dict[str, list[dict]] = field(default_factory=dict, repr=False)
+    symptom_custom_by_target: dict[str, list[dict]] = field(default_factory=dict, repr=False)
     archive_changed: bool = False
     has_changes: bool = False
 
@@ -321,6 +333,8 @@ def _dedup_key(dataset: str, record: dict) -> tuple | None:
             return (ts, int(record.get("sys", 0)), int(record.get("dia", 0)))
         if dataset == "wellbeing":
             return (ts, str(record.get("key") or ""))
+        if dataset == "symptoms":
+            return (ts, str(record.get("symptom_key") or ""), record.get("intensity"))
         if dataset == "lab_values":
             value = record.get("value")
             if isinstance(value, (dict, list, set)):
@@ -366,6 +380,42 @@ def merge_lab_custom_markers(current: list[dict], incoming: list[dict]) -> list[
         if marker["key"] not in existing_keys:
             merged.append(marker)
             existing_keys.add(marker["key"])
+    return merged
+
+
+def merge_symptom_custom(current: list[dict], incoming: list[dict]) -> list[dict]:
+    """Custom-Symptome beim Restore mergen (REQ-HOM-136).
+
+    Merge-Semantik wie bei den Labor-Markern: ein bereits vorhandener `key`
+    gewinnt, ein Backup ergänzt nur fehlende Definitionen. Ohne diesen Merge
+    würden Symptom-Einträge nach einem Restore auf eine leere Installation auf
+    unbekannte Keys zeigen.
+    """
+    from .logic import normalize_symptom_custom
+
+    normalized_current = normalize_symptom_custom(current)
+    existing_keys = {symptom["key"] for symptom in normalized_current}
+    merged = list(normalized_current)
+    for symptom in normalize_symptom_custom(incoming, previous=current):
+        if symptom["key"] not in existing_keys:
+            merged.append(symptom)
+            existing_keys.add(symptom["key"])
+    return merged
+
+
+def _target_symptom_custom(
+    plan: RestorePlan,
+    target: str,
+    incoming: Any,
+    current_symptom_custom: dict[str, list[dict]] | None,
+) -> list[dict]:
+    """Custom-Symptome eines Ziels inkrementell mergen (many-to-one-fest)."""
+    merged = plan.symptom_custom_by_target.get(target)
+    if merged is None:
+        current = (current_symptom_custom or {}).get(target)
+        merged = merge_symptom_custom(current if isinstance(current, list) else [], [])
+    merged = merge_symptom_custom(merged, incoming if isinstance(incoming, list) else [])
+    plan.symptom_custom_by_target[target] = merged
     return merged
 
 
@@ -614,6 +664,8 @@ def plan_restore(
     current_archive_entries: dict | None = None,
     lab_options: dict[str, dict] | None = None,
     current_lab_custom_markers: dict[str, list[dict]] | None = None,
+    symptom_options: dict[str, dict] | None = None,
+    current_symptom_custom: dict[str, list[dict]] | None = None,
 ) -> RestorePlan:
     """Plant einen Restore HA-frei (keine Schreibzugriffe).
 
@@ -740,8 +792,17 @@ def plan_restore(
                     counts["errors"] += len(records) - len(kept)
                     records = kept
 
+            if dataset == "symptoms":
+                source_options = (symptom_options or {}).get(source_id)
+                incoming_symptoms = (
+                    source_options.get(OPTION_SYMPTOM_CUSTOM, [])
+                    if isinstance(source_options, Mapping)
+                    else []
+                )
+                _target_symptom_custom(plan, target, incoming_symptoms, current_symptom_custom)
+
             archive_records: list[dict] = []
-            if dataset not in ("wellbeing", "lab_values") and (
+            if dataset not in ("wellbeing", "symptoms", "lab_values") and (
                 plan.target_archive_entries is not None
             ):
                 archive_source_entry = (normalized.get("archive_entries") or {}).get(
@@ -800,7 +861,10 @@ def plan_restore(
                     wellbeing_touched.add(target)
 
                 # Archiv nur für Getränke/Messungen; Wellbeing/Labor haben kein Archiv.
-                if dataset in ("wellbeing", "lab_values") or plan.target_archive_entries is None:
+                if (
+                    dataset in ("wellbeing", "symptoms", "lab_values")
+                    or plan.target_archive_entries is None
+                ):
                     continue
                 archive_entry = plan.target_archive_entries.setdefault(
                     target, {"drinks": [], "readings": []}
@@ -836,7 +900,7 @@ def plan_restore(
                 sources = replace_sources.setdefault((target, dataset), [])
                 if source_id not in sources:
                     sources.append(source_id)
-                if dataset not in ("wellbeing", "lab_values") and (
+                if dataset not in ("wellbeing", "symptoms", "lab_values") and (
                     plan.target_archive_entries is not None
                 ):
                     replace_archive.setdefault((target, dataset), []).extend(archive_records)
@@ -1012,6 +1076,36 @@ def _current_lab_custom_markers(hass: HomeAssistant) -> dict[str, list[dict]]:
     return current
 
 
+def _current_symptom_custom(hass: HomeAssistant) -> dict[str, list[dict]]:
+    """Aktuell konfigurierte Custom-Symptome je Entry (Merge-Basis)."""
+    current: dict[str, list[dict]] = {}
+    try:
+        entries = list(hass.config_entries.async_entries(DOMAIN))
+    except Exception:  # noqa: BLE001 - Options-Lesen ist nie restore-kritisch
+        return current
+    for entry in entries:
+        options = getattr(entry, "options", None)
+        if isinstance(options, Mapping):
+            current[str(entry.entry_id)] = options.get(OPTION_SYMPTOM_CUSTOM, [])
+    return current
+
+
+def _apply_symptom_custom_options(hass: HomeAssistant, plan: RestorePlan) -> None:
+    """Gemergte Custom-Symptome nach erfolgreichem Store-Save in die Options schreiben."""
+    for target_entry_id, merged in plan.symptom_custom_by_target.items():
+        if not merged:
+            continue
+        target_entry = hass.config_entries.async_get_entry(target_entry_id)
+        if target_entry is None:
+            continue
+        options = getattr(target_entry, "options", None)
+        target_options = dict(options) if isinstance(options, Mapping) else {}
+        if target_options.get(OPTION_SYMPTOM_CUSTOM) == merged:
+            continue
+        target_options[OPTION_SYMPTOM_CUSTOM] = merged
+        hass.config_entries.async_update_entry(target_entry, options=target_options)
+
+
 def _apply_lab_custom_marker_options(hass: HomeAssistant, plan: RestorePlan) -> None:
     """Gemergte Custom-Marker nach erfolgreichem Store-Save in die Options schreiben."""
     for target_entry_id, merged_markers in plan.lab_custom_markers_by_target.items():
@@ -1125,6 +1219,7 @@ async def apply_restore(
     # Options erst NACH dem erfolgreichen Store-Save schreiben: kein
     # halb-angewandter Restore, wenn der Save scheitert/rollt zurück.
     _apply_lab_custom_marker_options(hass, plan)
+    _apply_symptom_custom_options(hass, plan)
 
     for target in plan.affected_targets:
         try:
@@ -1188,6 +1283,9 @@ async def async_restore_from_file(
     lab_options = document.get("lab_options")
     if not isinstance(lab_options, dict):
         lab_options = {}
+    symptom_options = document.get("symptom_options")
+    if not isinstance(symptom_options, dict):
+        symptom_options = {}
 
     mode = str(data.get("mode") or "merge").strip().lower()
     if mode not in RESTORE_MODES:
@@ -1218,6 +1316,8 @@ async def async_restore_from_file(
         ),
         lab_options=lab_options,
         current_lab_custom_markers=_current_lab_custom_markers(hass),
+        symptom_options=symptom_options,
+        current_symptom_custom=_current_symptom_custom(hass),
     )
     if plan.errors:
         raise RestoreError("; ".join(plan.errors))

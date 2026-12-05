@@ -637,7 +637,7 @@ def test_req_hom_010_measurement_note_translation_present() -> None:
 
 # --- Fehlerkatalog (REQ-HOM-127) -------------------------------------------
 
-# `logic.ERROR_SPECS` is the single source of truth (35 codes). Every code has
+# `logic.ERROR_SPECS` is the single source of truth (38 codes). Every code has
 # an `exceptions.<code>.message` in the English master and both translations.
 _CATALOG = logic.ERROR_SPECS
 _CATALOG_CODES = tuple(_CATALOG)
@@ -656,9 +656,9 @@ def _exception_message(path: Path, code: str) -> str:
 
 
 def test_req_hom_127_catalog_is_the_translation_source() -> None:
-    """[REQ-HOM-127] Der Katalog bleibt die Quelle: 35 eindeutige Codes."""
-    assert len(_CATALOG_CODES) == 35
-    assert len(set(_CATALOG_CODES)) == 35
+    """[REQ-HOM-127] Der Katalog bleibt die Quelle: 38 eindeutige Codes."""
+    assert len(_CATALOG_CODES) == 38
+    assert len(set(_CATALOG_CODES)) == 38
 
 
 def test_req_hom_127_every_catalog_code_has_a_translation() -> None:

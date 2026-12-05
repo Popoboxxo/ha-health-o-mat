@@ -37,7 +37,11 @@ from .const import (
     OPTION_LAB_HIDDEN_CATEGORIES,
     OPTION_LAB_REF_OVERRIDES,
     OPTION_LAB_RETENTION_MONTHS,
+    OPTION_SYMPTOM_CUSTOM,
     OPTION_WEEKLY_REPORT,
+    SYMPTOM_INTENSITY_MAX,
+    SYMPTOM_INTENSITY_MIN,
+    SYMPTOM_NOTE_MAX_LEN,
     WELLBEING_STATES,
 )
 from .entity import effective_person, signal_refresh
@@ -99,6 +103,8 @@ _SERVICE_NAMES = (
     "restore_backup",
     "set_wellbeing",
     "weekly_report",
+    "add_symptom",
+    "remove_last_symptom",
     "add_lab_value",
     "add_lab_report",
     "remove_last_lab_value",
@@ -689,10 +695,14 @@ async def _apply_retention(hass: HomeAssistant, entry, store: HealthOMatStore) -
     cutoff = logic.months_ago(dt_util.now(), months)
     _, moved_drinks = logic.partition_by_cutoff(store.active_drinks(entry.entry_id), cutoff)
     _, moved_readings = logic.partition_by_cutoff(store.active_readings(entry.entry_id), cutoff)
-    if not moved_drinks and not moved_readings:
+    _, moved_symptoms = logic.partition_by_cutoff(
+        store.active_symptom_entries(entry.entry_id), cutoff
+    )
+    if not moved_drinks and not moved_readings and not moved_symptoms:
         return
     kept_drinks = _kept_with_voided(current.get("drinks", []), moved_drinks)
     kept_readings = _kept_with_voided(current.get("readings", []), moved_readings)
+    kept_symptoms = _kept_with_voided(current.get("symptom_entries", []), moved_symptoms)
     archive = await _get_archive_store(hass)
     # S-5: Erst das Archiv schreiben, dann im Haupt-Store entfernen. Schlägt
     # der Archiv-Save fehl, bleibt der Haupt-Store unverändert (kein Daten-
@@ -700,7 +710,7 @@ async def _apply_retention(hass: HomeAssistant, entry, store: HealthOMatStore) -
     # gerollt.
     previous_archive = archive.raw_entries_copy()
     try:
-        await archive.append_archive(entry.entry_id, moved_drinks, moved_readings)
+        await archive.append_archive(entry.entry_id, moved_drinks, moved_readings, moved_symptoms)
     except Exception:
         # In-Memory-Stand des Archivs zurücksetzen (der Save ist fehlgeschlagen;
         # ein erneuter Versuch darf keine Duplikate sehen).
@@ -710,7 +720,7 @@ async def _apply_retention(hass: HomeAssistant, entry, store: HealthOMatStore) -
             _LOGGER.exception("Health-O-Mat: Archiv-Rollback nach Save-Fehler fehlgeschlagen")
         raise
     try:
-        await store.apply_retention(entry.entry_id, kept_drinks, kept_readings)
+        await store.apply_retention(entry.entry_id, kept_drinks, kept_readings, kept_symptoms)
     except Exception:
         try:
             await archive.async_set_entries(previous_archive)
@@ -1421,6 +1431,63 @@ def _register_services(hass: HomeAssistant) -> None:
         )
         signal_refresh(hass, entry_id)
 
+    async def add_symptom(call: ServiceCall) -> None:
+        """Symptom-Ereignis erfassen (REQ-HOM-136).
+
+        `intensity == 0` ist der explizite "beendet"-Eintrag. Unbekannte
+        Symptome und Intensitäten außerhalb 0…10 sind ein
+        `ServiceValidationError` — es wird nichts stillschweigend umgedeutet
+        und nie automatisch ein Custom-Symptom angelegt.
+        """
+        entry_id, _info = get_runtime_data(hass, call)
+        options = _entry_options(hass, entry_id)
+        raw_symptom = call.data["symptom"]
+        custom = options.get(OPTION_SYMPTOM_CUSTOM)
+        resolved = logic.resolve_symptom(raw_symptom, custom)
+        if resolved is None:
+            raise errors.validation_error("unknown_symptom", {"symptom": raw_symptom})
+        symptom_key, _definition = resolved
+        raw_intensity = call.data["intensity"]
+        try:
+            intensity_value = float(raw_intensity)
+        except (TypeError, ValueError):
+            raise errors.validation_error("invalid_intensity", {"value": raw_intensity}) from None
+        if not intensity_value.is_integer() or not (
+            SYMPTOM_INTENSITY_MIN <= int(intensity_value) <= SYMPTOM_INTENSITY_MAX
+        ):
+            raise errors.validation_error("invalid_intensity", {"value": raw_intensity})
+        intensity = int(intensity_value)
+        raw_note = call.data.get("note")
+        note = str(raw_note).strip()[:SYMPTOM_NOTE_MAX_LEN] if raw_note else None
+        now = dt_util.now()
+        ts_iso = _service_entry_ts(call, now) or now.isoformat()
+        store: HealthOMatStore = hass.data[DOMAIN]["shared"]["store"]
+        await store.add_symptom(
+            entry_id,
+            ts_iso,
+            symptom_key,
+            intensity,
+            note=note or None,
+            src=call.data.get("source") or "service",
+            created_ts_iso=now.isoformat(),
+            actor=_service_actor(call),
+            audit_limit=_entry_audit_limit(hass, entry_id),
+        )
+        signal_refresh(hass, entry_id)
+
+    async def remove_last_symptom(call: ServiceCall) -> None:
+        """Undo: letztes aktives Symptom-Ereignis voiden (kein Hard-Delete)."""
+        entry_id, _info = get_runtime_data(hass, call)
+        store: HealthOMatStore = hass.data[DOMAIN]["shared"]["store"]
+        changed = await store.remove_last_symptom(
+            entry_id,
+            actor=_service_actor(call),
+            audit_limit=_entry_audit_limit(hass, entry_id),
+        )
+        if not changed:
+            raise errors.validation_error("nothing_to_remove", {"kind": "symptoms"})
+        signal_refresh(hass, entry_id)
+
     async def remove_last_entry(call: ServiceCall) -> None:
         """Letzte **aktive** Buchung voiden (Undo, drinks|blood_pressure|wellbeing)."""
         entry_id, _info = get_runtime_data(hass, call)
@@ -1649,6 +1716,30 @@ def _register_services(hass: HomeAssistant) -> None:
     )
     hass.services.async_register(
         DOMAIN,
+        "add_symptom",
+        schema=vol.Schema(
+            {
+                vol.Required("symptom"): str,
+                # Bewusst Coerce(float) statt Range im Schema: die fachliche
+                # Prüfung (Ganzzahl 0…10) liefert den stabilen Fehlercode
+                # `invalid_intensity` statt einer generischen Schema-Meldung.
+                vol.Required("intensity"): vol.Coerce(float),
+                vol.Optional("person"): str,
+                vol.Optional("note"): str,
+                vol.Optional("source"): str,
+                vol.Optional("ts"): str,
+            }
+        ),
+        service_func=add_symptom,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "remove_last_symptom",
+        schema=vol.Schema({vol.Optional("person"): str}),
+        service_func=remove_last_symptom,
+    )
+    hass.services.async_register(
+        DOMAIN,
         "add_blood_pressure",
         schema=vol.Schema(
             {
@@ -1759,7 +1850,7 @@ def _register_services(hass: HomeAssistant) -> None:
             {
                 vol.Optional("person"): str,
                 vol.Required("kind"): vol.In(
-                    ["drinks", "blood_pressure", "wellbeing", "lab_values"]
+                    ["drinks", "blood_pressure", "wellbeing", "symptoms", "lab_values"]
                 ),
                 vol.Required("id"): str,
             }
@@ -1773,7 +1864,7 @@ def _register_services(hass: HomeAssistant) -> None:
             {
                 vol.Optional("person"): str,
                 vol.Required("kind"): vol.In(
-                    ["drinks", "blood_pressure", "wellbeing", "lab_values"]
+                    ["drinks", "blood_pressure", "wellbeing", "symptoms", "lab_values"]
                 ),
                 vol.Required("id"): str,
             }
@@ -1787,7 +1878,7 @@ def _register_services(hass: HomeAssistant) -> None:
             {
                 vol.Optional("person"): str,
                 vol.Optional("dataset", default="all"): vol.In(
-                    ["drinks", "blood_pressure", "lab_values", "all"]
+                    ["drinks", "blood_pressure", "symptoms", "lab_values", "all"]
                 ),
             }
         ),

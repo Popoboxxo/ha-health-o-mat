@@ -228,6 +228,8 @@ _BP_NUMBER_KEYS = {
     "number_input_pulse",
 }
 _WELLBEING_NUMBER_KEYS = {"number_wellbeing_input"}
+# REQ-HOM-136: Intensitäts-Entwurf der Symptom-Schnell-Eingabe.
+_SYMPTOM_NUMBER_KEYS = {"number_symptom_intensity"}
 
 
 def _number_setup(options: dict) -> set[str]:
@@ -260,26 +262,28 @@ def _ids(keys: set[str]) -> set[str]:
 def test_number_setup_old_entry_without_options_has_all_areas():
     """[REQ-HOM-009] Alt-Entry ohne areas-Option = alle Bereiche aktiv."""
     keys = _number_setup({})
-    assert keys == _ids(_DRINK_NUMBER_KEYS | _BP_NUMBER_KEYS | _WELLBEING_NUMBER_KEYS)
+    assert keys == _ids(
+        _DRINK_NUMBER_KEYS | _BP_NUMBER_KEYS | _WELLBEING_NUMBER_KEYS | _SYMPTOM_NUMBER_KEYS
+    )
 
 
 def test_number_setup_drink_disabled_keeps_bp_and_wellbeing():
     """[REQ-HOM-009] drink AUS → keine Drink-Numbers; BP und Wellbeing bleiben."""
     keys = _number_setup({"areas": {"drink": False}})
-    assert keys == _ids(_BP_NUMBER_KEYS | _WELLBEING_NUMBER_KEYS)
+    assert keys == _ids(_BP_NUMBER_KEYS | _WELLBEING_NUMBER_KEYS | _SYMPTOM_NUMBER_KEYS)
     assert keys.isdisjoint(_ids(_DRINK_NUMBER_KEYS))
 
 
 def test_number_setup_only_drink_when_bp_disabled():
     """[REQ-HOM-009] bp AUS → Drink- und Wellbeing-Numbers bleiben."""
     keys = _number_setup({"areas": {"bp": False}})
-    assert keys == _ids(_DRINK_NUMBER_KEYS | _WELLBEING_NUMBER_KEYS)
+    assert keys == _ids(_DRINK_NUMBER_KEYS | _WELLBEING_NUMBER_KEYS | _SYMPTOM_NUMBER_KEYS)
 
 
 def test_number_setup_wellbeing_disabled_creates_no_wellbeing_number():
     """[REQ-HOM-009] wellbeing AUS → keine Wellbeing-Eingabe."""
     keys = _number_setup({"areas": {"wellbeing": False}})
-    assert keys == _ids(_DRINK_NUMBER_KEYS | _BP_NUMBER_KEYS)
+    assert keys == _ids(_DRINK_NUMBER_KEYS | _BP_NUMBER_KEYS | _SYMPTOM_NUMBER_KEYS)
     assert keys.isdisjoint(_ids(_WELLBEING_NUMBER_KEYS))
 
 

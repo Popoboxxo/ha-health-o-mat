@@ -47,6 +47,8 @@ _DRINK_BUTTON_KEYS = {
     "button_quick_3",
 }
 _BP_BUTTON_KEYS = {"button_save_reading"}
+# REQ-HOM-136: Symptom melden / beenden.
+_SYMPTOM_BUTTON_KEYS = {"button_symptom_log", "button_symptom_clear"}
 _WELLBEING_BUTTON_KEYS = {
     "button_wellbeing_report_very_bad",
     "button_wellbeing_report_awful",
@@ -90,20 +92,22 @@ def _ids(keys: set[str]) -> set[str]:
 def test_button_setup_old_entry_without_options_has_all_areas():
     """[REQ-HOM-009] Alt-Entry ohne areas-Option = alle Bereiche aktiv."""
     keys = _button_setup({})
-    assert keys == _ids(_DRINK_BUTTON_KEYS | _BP_BUTTON_KEYS | _WELLBEING_BUTTON_KEYS)
+    assert keys == _ids(
+        _DRINK_BUTTON_KEYS | _BP_BUTTON_KEYS | _WELLBEING_BUTTON_KEYS | _SYMPTOM_BUTTON_KEYS
+    )
 
 
 def test_button_setup_drink_disabled_keeps_bp_and_wellbeing():
     """[REQ-HOM-009] drink AUS → keine Drink-Buttons; BP + Wohlbefinden bleiben."""
     keys = _button_setup({"areas": {"drink": False}})
-    assert keys == _ids(_BP_BUTTON_KEYS | _WELLBEING_BUTTON_KEYS)
+    assert keys == _ids(_BP_BUTTON_KEYS | _WELLBEING_BUTTON_KEYS | _SYMPTOM_BUTTON_KEYS)
     assert keys.isdisjoint(_ids(_DRINK_BUTTON_KEYS))
 
 
 def test_button_setup_only_drink_when_bp_and_wellbeing_disabled():
     """[REQ-HOM-009] bp + wellbeing AUS → nur Drink-Buttons."""
     keys = _button_setup({"areas": {"bp": False, "wellbeing": False}})
-    assert keys == _ids(_DRINK_BUTTON_KEYS)
+    assert keys == _ids(_DRINK_BUTTON_KEYS | _SYMPTOM_BUTTON_KEYS)
 
 
 def test_button_unique_ids_stable_across_area_toggle():

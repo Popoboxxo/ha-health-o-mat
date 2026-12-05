@@ -729,6 +729,14 @@ _BP_SENSOR_KEYS = {
     "sensor_bp_pulse",
 }
 _WELLBEING_SENSOR_KEYS = {"sensor_wellbeing_since", "sensor_wellbeing_score"}
+# REQ-HOM-136: fünf Symptom-Sensoren (Aggregate + letztes Symptom).
+_SYMPTOM_SENSOR_KEYS = {
+    "sensor_symptoms_today_load",
+    "sensor_symptoms_active",
+    "sensor_symptoms_trend",
+    "sensor_symptoms_frequency",
+    "sensor_symptom_last",
+}
 # REQ-HOM-122: ein Sensor je Katalog-Marker (unique_id-Key `lab_{marker_key}`).
 _LAB_SENSOR_KEYS = {f"lab_{marker_key}" for marker_key in const_module.LAB_MARKERS}
 _ENTRY_ID = "test-entry-1"
@@ -767,21 +775,27 @@ def test_sensor_setup_old_entry_without_options_has_all_areas():
     """[REQ-HOM-009] Migrationspfad: Alt-Entry ohne areas-Option = alle aktiv."""
     keys = _sensor_setup({})
     assert keys == _ids(
-        _DRINK_SENSOR_KEYS | _BP_SENSOR_KEYS | _WELLBEING_SENSOR_KEYS | _LAB_SENSOR_KEYS
+        _DRINK_SENSOR_KEYS
+        | _BP_SENSOR_KEYS
+        | _WELLBEING_SENSOR_KEYS
+        | _SYMPTOM_SENSOR_KEYS
+        | _LAB_SENSOR_KEYS
     )
 
 
 def test_sensor_setup_drink_disabled_keeps_bp_and_wellbeing():
     """[REQ-HOM-009] drink AUS → keine Drink-Sensoren; BP + Wohlbefinden + Labor bleiben."""
     keys = _sensor_setup({"areas": {"drink": False}})
-    assert keys == _ids(_BP_SENSOR_KEYS | _WELLBEING_SENSOR_KEYS | _LAB_SENSOR_KEYS)
+    assert keys == _ids(
+        _BP_SENSOR_KEYS | _WELLBEING_SENSOR_KEYS | _SYMPTOM_SENSOR_KEYS | _LAB_SENSOR_KEYS
+    )
     assert keys.isdisjoint(_ids(_DRINK_SENSOR_KEYS))
 
 
 def test_sensor_setup_only_drink_when_bp_and_wellbeing_disabled():
     """[REQ-HOM-009] bp + wellbeing AUS → Drink- und Lab-Sensoren bleiben."""
     keys = _sensor_setup({"areas": {"bp": False, "wellbeing": False}})
-    assert keys == _ids(_DRINK_SENSOR_KEYS | _LAB_SENSOR_KEYS)
+    assert keys == _ids(_DRINK_SENSOR_KEYS | _SYMPTOM_SENSOR_KEYS | _LAB_SENSOR_KEYS)
 
 
 def test_sensor_unique_ids_stable_across_area_toggle():

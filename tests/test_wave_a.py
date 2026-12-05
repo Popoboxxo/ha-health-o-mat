@@ -580,7 +580,7 @@ def test_apply_retention_active_moves_old_and_keeps_lifetime(monkeypatch):
     assert main["drinks"] == [recent_drink]
     assert main["readings"] == []
     assert main["total_ml_lifetime"] == 750  # Summe unverändert
-    assert main["archived_counts"] == {"drinks": 1, "readings": 1}
+    assert main["archived_counts"] == {"drinks": 1, "readings": 1, "symptom_entries": 0}
     archived = archive.all_entries()["e1"]
     assert archived["drinks"] == [old_drink]
     assert archived["readings"] == [old_reading]
@@ -814,7 +814,7 @@ def test_apply_retention_keeps_voided_entries_in_main_store(monkeypatch):
     assert main["drinks"] == [old_voided, recent]
     assert main["readings"] == [voided_reading]
     assert main["total_ml_lifetime"] == 750  # Summe unverändert
-    assert main["archived_counts"] == {"drinks": 1, "readings": 0}
+    assert main["archived_counts"] == {"drinks": 1, "readings": 0, "symptom_entries": 0}
     archived = archive.all_entries()["e1"]
     assert archived["drinks"] == [old_active]
     assert archived["readings"] == []

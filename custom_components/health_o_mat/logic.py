@@ -19,6 +19,7 @@ from .const import (
     AUDIT_LIMIT_OPTION,
     CAFFEINE_MG_PER_100ML,
     DEFAULT_AUDIT_LIMIT,
+    DEFAULT_SYMPTOM_ACTIVE_HOURS,
     LAB_CATEGORIES,
     LAB_CATEGORY_OTHER,
     LAB_DEFAULT_UNITS,
@@ -26,6 +27,11 @@ from .const import (
     LAB_MARKERS,
     LAB_REPORT_MAX_ROWS,
     MAX_AUDIT_LIMIT,
+    MAX_SYMPTOM_ACTIVE_HOURS,
+    MIN_SYMPTOM_ACTIVE_HOURS,
+    OPTION_SYMPTOM_ACTIVE_HOURS,
+    SYMPTOM_INTENSITY_MAX,
+    SYMPTOMS,
     WELLBEING_STATES,
 )
 
@@ -904,6 +910,425 @@ def audit_limit_from_options(options: Any) -> int:
     return min(value, MAX_AUDIT_LIMIT)
 
 
+# --- Symptome (REQ-HOM-136) -------------------------------------------------
+
+# Kanonisches Verlaufsziel der Symptome (Store-Liste `symptom_entries`).
+HISTORY_KIND_SYMPTOMS: str = "symptoms"
+
+# Lookup der Katalog-Symptome: stabil, unveränderlich, wird nie mutiert.
+_SYMPTOM_CATALOG: dict[str, dict] = {entry["key"]: entry for entry in SYMPTOMS}
+
+
+def symptom_active_hours_from_options(options: Any) -> int:
+    """Aktivitätsfenster (Stunden) aus den Entry-Options (HA-frei, defensiv).
+
+    Vertrag: fehlend/``None``/nicht-numerisch/Boolean → Default (12); Werte
+    außerhalb 1…72 werden auf die Grenzen geklemmt (nie ein Fehler — die Option
+    ist reine Anzeige-/Ableitungslogik). ``options`` darf ``None`` sein.
+    """
+    if not isinstance(options, Mapping):
+        return DEFAULT_SYMPTOM_ACTIVE_HOURS
+    raw = options.get(OPTION_SYMPTOM_ACTIVE_HOURS)
+    if raw is None or isinstance(raw, bool):
+        return DEFAULT_SYMPTOM_ACTIVE_HOURS
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return DEFAULT_SYMPTOM_ACTIVE_HOURS
+    return max(MIN_SYMPTOM_ACTIVE_HOURS, min(value, MAX_SYMPTOM_ACTIVE_HOURS))
+
+
+def _slugify_symptom_name(name: str) -> str:
+    """Freitext-Symptom-Name -> stabiler Slug (ASCII, `[a-z0-9_]`).
+
+    Bewusst einfach (YAGNI): der Slug landet in Store-Daten/History/CSV, aber
+    **nicht** in `unique_id`s (es gibt keine Entity pro Symptom).
+    """
+    slug = re.sub(r"[^a-z0-9]+", "_", name.strip().lower()).strip("_")
+    return slug or "symptom"
+
+
+# Umlaut-/Sonderzeichen-Normalisierung für den Freitext-Vergleich. Wird auch
+# vom Freitext-Parser benutzt (eine Quelle, keine zweite Variante).
+_UMLAUT_MAP = str.maketrans(
+    {
+        "ä": "ae",
+        "ö": "oe",
+        "ü": "ue",
+        "ß": "ss",
+        "Ä": "ae",
+        "Ö": "oe",
+        "Ü": "ue",
+    }
+)
+
+
+def normalize_symptom_text(value: Any) -> str:
+    """Such-Normalform: lowercase, Umlaute aufgelöst, Nicht-Alnum → Leerzeichen."""
+    text = str(value or "").translate(_UMLAUT_MAP).lower()
+    text = re.sub(r"[^a-z0-9]+", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _previous_symptom_keys(previous: Any) -> dict[str, str]:
+    """``stripped name -> key`` aus bereits gespeicherten Custom-Symptomen."""
+    keys: dict[str, str] = {}
+    if not isinstance(previous, list):
+        return keys
+    for item in previous:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        key = str(item.get("key") or "").strip().lower()
+        if name and key:
+            keys.setdefault(name, key)
+    return keys
+
+
+def normalize_symptom_custom(raw: Any, previous: Any = None) -> list[dict]:
+    """`entry.options["symptom_custom"]` normalisieren (HA-frei).
+
+    Jeder Eintrag erhält einen stabilen `key` (Slug aus `name`; Kollision mit
+    einem Katalog-Key ODER einem bereits vergebenen Custom-Key dieses Aufrufs
+    wird mit `_2`/`_3`/… suffixiert — Reihenfolge bleibt stabil). `previous`
+    schützt den `key` gegen Fremd-Client-Drift (ein Eintrag ohne `key`, dessen
+    `name` exakt einem gespeicherten Symptom entspricht, erbt dessen `key`);
+    ein explizit gesendeter `key` gewinnt immer. Unbrauchbare Einträge (kein
+    `name`) werden übersprungen — kein Absturz bei Teil-Murks aus Alt-Options.
+    """
+    if not isinstance(raw, list):
+        return []
+    inherited = _previous_symptom_keys(previous)
+    used_keys: set[str] = set(_SYMPTOM_CATALOG)
+    result: list[dict] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        if not name:
+            continue
+        explicit_key = str(item.get("key") or "").strip().lower()
+        base_key = explicit_key or inherited.get(name) or _slugify_symptom_name(name)
+        key = base_key
+        suffix = 2
+        while key in used_keys:
+            key = f"{base_key}_{suffix}"
+            suffix += 1
+        used_keys.add(key)
+        icon = str(item.get("icon") or "").strip() or "mdi:circle-outline"
+        result.append({"key": key, "name": name, "icon": icon})
+    return result
+
+
+def effective_symptoms(custom: Any = None) -> dict[str, dict]:
+    """Katalog- + Custom-Symptome zu EINER Lookup-Struktur mergen.
+
+    Jeder Wert trägt `is_custom`; Custom-Symptome können Katalog-Keys nie
+    überschreiben (`normalize_symptom_custom` garantiert das bereits).
+    """
+    symptoms: dict[str, dict] = {
+        key: {**definition, "is_custom": False} for key, definition in _SYMPTOM_CATALOG.items()
+    }
+    for custom_entry in normalize_symptom_custom(custom):
+        symptoms[custom_entry["key"]] = {
+            "key": custom_entry["key"],
+            "name_de": custom_entry["name"],
+            "name_en": custom_entry["name"],
+            "name": custom_entry["name"],
+            "icon": custom_entry["icon"],
+            "is_custom": True,
+        }
+    return symptoms
+
+
+def _symptom_names(key: str, definition: Mapping[str, Any]) -> set[str]:
+    """Alle Such-Normalformen eines Symptoms (Key, Namen, Aliase)."""
+    names = {
+        normalize_symptom_text(key),
+        normalize_symptom_text(definition.get("name_de")),
+        normalize_symptom_text(definition.get("name_en")),
+        normalize_symptom_text(definition.get("name")),
+    }
+    aliases = definition.get("aliases")
+    if isinstance(aliases, (list, tuple)):
+        names.update(normalize_symptom_text(alias) for alias in aliases)
+    names.discard("")
+    return names
+
+
+def match_symptom_candidates(text: Any, symptoms: Mapping[str, dict]) -> list[str]:
+    """Alle Symptom-Keys, deren Key/Name/Alias zur Such-Normalform passt.
+
+    Mehr als ein Treffer = mehrdeutig (z. B. zwei Custom-Symptome mit gleichem
+    Namen). Der Aufrufer meldet dann `symptom_ambiguous` statt willkürlich zu
+    wählen. HA-frei und die einzige Matching-Regel (auch der Freitext-Parser
+    nutzt sie — keine zweite Variante).
+    """
+    wanted = normalize_symptom_text(text)
+    if not wanted:
+        return []
+    return [
+        key for key, definition in symptoms.items() if wanted in _symptom_names(key, definition)
+    ]
+
+
+def resolve_symptom(raw_key: Any, custom: Any = None) -> tuple[str, dict] | None:
+    """Symptom-Schlüssel auflösen: Key -> Katalog/Custom-Name/Alias -> Slug.
+
+    `None` = kein Treffer. Es wird **nie** automatisch ein Custom-Symptom
+    angelegt (gleiche Regel wie `resolve_lab_marker`). Bei Mehrdeutigkeit
+    gewinnt der explizite Key; ein mehrdeutiger Name liefert `None` (der
+    Aufrufer meldet dann `symptom_ambiguous` statt willkürlich zu wählen).
+    """
+    if raw_key is None:
+        return None
+    symptoms = effective_symptoms(custom)
+    text = str(raw_key).strip()
+    if not text:
+        return None
+    direct = text.lower()
+    if direct in symptoms:
+        return direct, symptoms[direct]
+    candidates = match_symptom_candidates(text, symptoms)
+    if len(candidates) == 1:
+        return candidates[0], symptoms[candidates[0]]
+    return None
+
+
+def symptom_days_affected(
+    entries: Iterable[dict[str, Any]],
+    now: datetime,
+    days: int = 30,
+) -> int:
+    """Anzahl unterschiedlicher Kalendertage mit mindestens einer Episode."""
+    start = now - timedelta(days=days)
+    affected: set[date] = set()
+    for item in _symptom_events(entries):
+        ts = _normalize_ts(item.get("ts"), now)
+        if ts is None or not (start <= ts <= now):
+            continue
+        if _intensity(item) <= 0:
+            continue
+        affected.add(ts.date())
+    return len(affected)
+
+
+def symptom_picker_key(inputs: Any, symptoms: Mapping[str, dict]) -> str:
+    """Aktuell gewähltes Symptom aus `store.inputs["symptom_picker"]`.
+
+    Fällt auf das erste Katalog-Symptom zurück, wenn nichts (mehr) gültig
+    gewählt ist — die Entity bleibt damit immer bedienbar.
+    """
+    if isinstance(inputs, Mapping):
+        raw = str(inputs.get("symptom_picker") or "")
+        if raw in symptoms:
+            return raw
+    return next(iter(symptoms), "")
+
+
+def _intensity(item: Mapping[str, Any]) -> int:
+    """Defensive Intensitäts-Lesung: fehlend/kaputt/Boolean → 0, geklemmt."""
+    raw = item.get("intensity")
+    if raw is None or isinstance(raw, bool):
+        return 0
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, min(value, SYMPTOM_INTENSITY_MAX))
+
+
+def _symptom_events(entries: Any) -> list[dict]:
+    """Nur Dict-Ereignisse aus einer Symptom-Liste (defensiv)."""
+    if not isinstance(entries, (list, tuple)):
+        return []
+    return [item for item in entries if isinstance(item, dict)]
+
+
+def _symptom_day_points(
+    entries: Iterable[dict[str, Any]], start: datetime, end: datetime
+) -> dict[str, Any]:
+    """Belastungspunkte im Fenster [start, end): Summe der Intensitäten."""
+    load = 0
+    episodes = 0
+    max_intensity = 0
+    by_symptom: dict[str, int] = {}
+    for item in entries:
+        ts = _normalize_ts(item.get("ts"), start)
+        if ts is None or not _in_window(ts, start, end):
+            continue
+        intensity = _intensity(item)
+        if intensity <= 0:
+            # Explizites "beendet": weder Episode noch Belastung.
+            continue
+        key = str(item.get("symptom_key") or "")
+        load += intensity
+        episodes += 1
+        max_intensity = max(max_intensity, intensity)
+        if key:
+            by_symptom[key] = by_symptom.get(key, 0) + intensity
+    return {
+        "load": load,
+        "episodes": episodes,
+        "max_intensity": max_intensity,
+        "by_symptom": by_symptom,
+    }
+
+
+def symptom_day_load(
+    entries: Iterable[dict[str, Any]],
+    now: datetime,
+    hour: int = 0,
+    minute: int = 0,
+) -> dict[str, Any]:
+    """Tagesbelastung im laufenden Tracking-Tag [day_start(now), now).
+
+    `load` = Summe der Intensitäten (Belastungspunkte, ohne Einheit) —
+    bewusst KEINE Schein-Präzision wie "Intensität × Minuten", weil D2 keine
+    Dauer erfasst. `intensity == 0` zählt weder als Episode noch als Last.
+    """
+    return _symptom_day_points(entries, day_start(now, hour, minute), now)
+
+
+def symptom_trend(
+    entries: Iterable[dict[str, Any]],
+    now: datetime,
+    days: int = 7,
+    min_active_days: int = 3,
+) -> dict[str, Any] | None:
+    """Trend der Tagesbelastung: letzte `days` Tage vs. die `days` davor.
+
+    Mindestdaten-Schutz (Muster `bp_trend`): weniger als `min_active_days`
+    belastete Tage im **Vergleichs**zeitraum → `None` (Sensor `unknown`), damit
+    ein einzelner Eintrag keine Prozentaussage erzeugt. Ist die Ø-Belastung des
+    Vorzeitraums 0, ist die Prozentänderung undefiniert → ebenfalls `None`
+    (gleiche Regel wie `drinks_trend`).
+    """
+    events = _symptom_events(entries)
+    recent_start = now - timedelta(days=days)
+    previous_start = recent_start - timedelta(days=days)
+
+    previous_days: set[date] = set()
+    previous_load = 0
+    for item in events:
+        ts = _normalize_ts(item.get("ts"), now)
+        if ts is None:
+            continue
+        if previous_start <= ts < recent_start:
+            intensity = _intensity(item)
+            if intensity > 0:
+                previous_load += intensity
+                previous_days.add(ts.date())
+    if len(previous_days) < min_active_days:
+        return None
+
+    recent_load = 0
+    for item in events:
+        ts = _normalize_ts(item.get("ts"), now)
+        if ts is None:
+            continue
+        if recent_start <= ts <= now:
+            intensity = _intensity(item)
+            if intensity > 0:
+                recent_load += intensity
+
+    avg_recent = recent_load / days
+    avg_previous = previous_load / days
+    if avg_previous <= 0:
+        return None
+    percent = (avg_recent - avg_previous) / avg_previous * 100
+    return {
+        "percent": round(percent, 1),
+        "avg_recent": round(avg_recent, 2),
+        "avg_previous": round(avg_previous, 2),
+    }
+
+
+def symptom_active(
+    entries: Iterable[dict[str, Any]],
+    now: datetime,
+    window_hours: int = DEFAULT_SYMPTOM_ACTIVE_HOURS,
+) -> list[dict[str, Any]]:
+    """Gerade aktive Symptome (D7: explizites Ende ODER automatisches Auslaufen).
+
+    Je `symptom_key` zählt der **letzte** Eintrag: `intensity == 0` beendet das
+    Symptom sofort; sonst ist es aktiv, solange `now - ts <= window_hours`.
+    Das Auslaufen ist eine reine Leseregel — es wird nichts geschrieben.
+    Rückgabe nach Intensität absteigend, dann `since` absteigend.
+
+    `expires_at` = `ts + window_hours` macht die Regel in der UI erklärbar.
+    """
+    try:
+        hours = int(window_hours)
+    except (TypeError, ValueError):
+        hours = DEFAULT_SYMPTOM_ACTIVE_HOURS
+    hours = max(MIN_SYMPTOM_ACTIVE_HOURS, min(hours, MAX_SYMPTOM_ACTIVE_HOURS))
+    window = timedelta(hours=hours)
+
+    latest: dict[str, tuple[datetime, dict[str, Any]]] = {}
+    for item in _symptom_events(entries):
+        ts = _normalize_ts(item.get("ts"), now)
+        if ts is None:
+            continue
+        key = str(item.get("symptom_key") or "")
+        if not key:
+            continue
+        current = latest.get(key)
+        if current is None or ts >= current[0]:
+            latest[key] = (ts, item)
+
+    active: list[dict[str, Any]] = []
+    for key, (ts, item) in latest.items():
+        intensity = _intensity(item)
+        if intensity <= 0:
+            continue
+        if now - ts > window:
+            continue
+        active.append(
+            {
+                "key": key,
+                "intensity": intensity,
+                "since": item.get("ts"),
+                "note": item.get("note"),
+                "expires_at": (ts + window).isoformat(),
+            }
+        )
+    active.sort(key=lambda entry: entry["since"] or "", reverse=True)
+    active.sort(key=lambda entry: entry["intensity"], reverse=True)
+    return active
+
+
+def symptom_frequency(
+    entries: Iterable[dict[str, Any]],
+    now: datetime,
+    days: int = 30,
+) -> dict[str, dict[str, int]]:
+    """Häufigkeit je Symptom: Episoden und betroffene Kalendertage.
+
+    `episodes` = Einträge mit `intensity > 0` im Fenster `[now - days, now]`,
+    `days` = Anzahl unterschiedlicher Kalendertage mit mindestens einer Episode.
+    """
+    start = now - timedelta(days=days)
+    result: dict[str, dict[str, Any]] = {}
+    for item in _symptom_events(entries):
+        ts = _normalize_ts(item.get("ts"), now)
+        if ts is None or not (start <= ts <= now):
+            continue
+        intensity = _intensity(item)
+        if intensity <= 0:
+            continue
+        key = str(item.get("symptom_key") or "")
+        if not key:
+            continue
+        bucket = result.setdefault(key, {"episodes": 0, "days": set()})
+        bucket["episodes"] += 1
+        bucket["days"].add(ts.date())
+    return {
+        key: {"episodes": bucket["episodes"], "days": len(bucket["days"])}
+        for key, bucket in result.items()
+    }
+
+
 # Laborwerte als eigenes Verlaufsziel (REQ-HOM-122). Bewusst NICHT in
 # `REMOVE_LAST_METHOD_BY_KIND`: ein globales "letzter Laborwert" wäre
 # mehrdeutig — das Undo ist marker-spezifisch (`remove_last_lab_reading`).
@@ -914,6 +1339,7 @@ HISTORY_KINDS: tuple[str, ...] = (
     "drinks",
     "blood_pressure",
     "wellbeing",
+    HISTORY_KIND_SYMPTOMS,
     HISTORY_KIND_LAB,
 )
 
@@ -922,6 +1348,7 @@ HISTORY_LIST_BY_KIND: dict[str, str] = {
     "drinks": "drinks",
     "blood_pressure": "readings",
     "wellbeing": "wellbeing_entries",
+    HISTORY_KIND_SYMPTOMS: "symptom_entries",
     HISTORY_KIND_LAB: "lab_readings",
 }
 
@@ -930,18 +1357,21 @@ VOID_METHOD_BY_KIND: dict[str, str] = {
     "drinks": "void_drink",
     "blood_pressure": "void_reading",
     "wellbeing": "void_wellbeing",
+    HISTORY_KIND_SYMPTOMS: "void_symptom",
     HISTORY_KIND_LAB: "void_lab_reading",
 }
 RESTORE_METHOD_BY_KIND: dict[str, str] = {
     "drinks": "restore_drink",
     "blood_pressure": "restore_reading",
     "wellbeing": "restore_wellbeing",
+    HISTORY_KIND_SYMPTOMS: "restore_symptom",
     HISTORY_KIND_LAB: "restore_lab_reading",
 }
 REMOVE_LAST_METHOD_BY_KIND: dict[str, str] = {
     "drinks": "remove_last_drink",
     "blood_pressure": "remove_last_reading",
     "wellbeing": "remove_last_wellbeing",
+    HISTORY_KIND_SYMPTOMS: "remove_last_symptom",
 }
 
 _KIND_ALIASES: dict[str, str] = {
@@ -953,6 +1383,10 @@ _KIND_ALIASES: dict[str, str] = {
     "readings": "blood_pressure",
     "wellbeing": "wellbeing",
     "wellbeing_entries": "wellbeing",
+    # Symptome (REQ-HOM-136): kanonisch `symptoms`, Store-Liste `symptom_entries`.
+    "symptom": HISTORY_KIND_SYMPTOMS,
+    "symptoms": HISTORY_KIND_SYMPTOMS,
+    "symptom_entries": HISTORY_KIND_SYMPTOMS,
     # Laborwerte (REQ-HOM-122): `normalize_history_kind` löst ausschließlich
     # über dieses Dict auf — ohne die Aliase bliebe `kind=lab_values` unbekannt.
     "lab_value": HISTORY_KIND_LAB,
@@ -1569,12 +2003,30 @@ ERROR_SPECS: dict[str, dict[str, Any]] = {
         "template": "config_flow_failed",
         "row_template": None,
     },
+    # Symptome (REQ-HOM-136): Auflösung, Intensität, Mehrdeutigkeit.
+    "unknown_symptom": {
+        "params": ("symptom",),
+        "template": "unknown_symptom (symptom={symptom})",
+        "row_template": None,
+    },
+    "invalid_intensity": {
+        # `value` ist ein Roh-Echo (RAW_ECHO_CODES) und erscheint bewusst NICHT
+        # im Text (§5.1: `{value}` ist nur für `invalid_ts` erlaubt).
+        "params": ("value",),
+        "template": "invalid_intensity",
+        "row_template": None,
+    },
+    "symptom_ambiguous": {
+        "params": ("symptom",),
+        "template": "symptom_ambiguous (symptom={symptom})",
+        "row_template": None,
+    },
 }
 
 # Codes, deren ``value``-Param ein Roh-Echo des Aufrufers ist (§5.1). Nur
 # ``invalid_ts`` rendert es im Text; ``invalid_value`` trägt es ausschließlich
 # als Maschinen-Feld. Alle Roh-Echos werden auf 64 Zeichen gekürzt.
-RAW_ECHO_CODES: frozenset[str] = frozenset({"invalid_ts", "invalid_value"})
+RAW_ECHO_CODES: frozenset[str] = frozenset({"invalid_ts", "invalid_value", "invalid_intensity"})
 
 _RAW_ECHO_PARAM = "value"
 _RAW_ECHO_MAX_CHARS = 64

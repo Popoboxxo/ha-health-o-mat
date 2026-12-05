@@ -38,6 +38,8 @@ select_module = _load("select")
 
 _ENTRY_ID = "test-entry-1"
 _SELECT_ID = "test-entry-1_select_wellbeing_state"
+# REQ-HOM-136: Symptom-Picker (immer aktiv, solange der Bereich aktiv ist).
+_SYMPTOM_SELECT_ID = "test-entry-1_select_symptom_picker"
 
 
 def _select_setup(options: dict) -> set[str]:
@@ -64,17 +66,20 @@ def _select_setup(options: dict) -> set[str]:
 
 def test_select_setup_old_entry_without_options_has_wellbeing():
     """[REQ-HOM-009] Alt-Entry ohne areas-Option = Wellbeing aktiv."""
-    assert _select_setup({}) == {_SELECT_ID}
+    assert _select_setup({}) == {_SELECT_ID, _SYMPTOM_SELECT_ID}
 
 
 def test_select_setup_wellbeing_disabled_creates_no_entity():
     """[REQ-HOM-009] wellbeing AUS → kein Select-Entity."""
-    assert _select_setup({"areas": {"wellbeing": False}}) == set()
+    assert _select_setup({"areas": {"wellbeing": False}}) == {_SYMPTOM_SELECT_ID}
 
 
 def test_select_setup_other_areas_do_not_affect_select():
     """[REQ-HOM-009] drink/bp AUS lassen das Wellbeing-Select unberührt."""
-    assert _select_setup({"areas": {"drink": False, "bp": False}}) == {_SELECT_ID}
+    assert _select_setup({"areas": {"drink": False, "bp": False}}) == {
+        _SELECT_ID,
+        _SYMPTOM_SELECT_ID,
+    }
 
 
 def test_select_unique_id_stable_across_area_toggle():
@@ -83,8 +88,9 @@ def test_select_unique_id_stable_across_area_toggle():
     off_ids = _select_setup({"areas": {"wellbeing": False}})
     on_again_ids = _select_setup({"areas": {"wellbeing": True}})
 
-    assert on_ids == {_SELECT_ID}
-    assert off_ids == set()
+    # Der Symptom-Picker bleibt unabhängig vom Wohlbefinden-Toggle aktiv.
+    assert on_ids == {_SELECT_ID, _SYMPTOM_SELECT_ID}
+    assert off_ids == {_SYMPTOM_SELECT_ID}
     assert on_again_ids == on_ids
 
 

@@ -448,7 +448,7 @@ def test_req_hom_122_remove_last_entry_rejects_lab_values_without_keyerror():
     assert exc.value.translation_key == "undo_not_supported"
     assert exc.value.translation_placeholders == {
         "kind": "lab_values",
-        "allowed": "drinks, blood_pressure, wellbeing",
+        "allowed": "drinks, blood_pressure, wellbeing, symptoms",
     }
 
 

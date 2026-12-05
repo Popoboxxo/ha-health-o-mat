@@ -23,15 +23,19 @@ from . import areas, logic, parser, reminders
 from .const import (
     DEFAULT_DAILY_GOAL_ML,
     DEFAULT_QUICK_DRINKS,
+    DEFAULT_SYMPTOM_ACTIVE_HOURS,
     DOMAIN,
     DRINK_LEXICON,
     MAX_DAILY_GOAL_ML,
     MAX_PERSON_DISPLAY_LEN,
     MAX_QUICK_DRINK_LABEL_LEN,
     MAX_RETENTION_MONTHS,
+    MAX_SYMPTOM_ACTIVE_HOURS,
     MIN_DAILY_GOAL_ML,
+    MIN_SYMPTOM_ACTIVE_HOURS,
     OPTION_LAB_RETENTION_MONTHS,
     OPTION_REMINDERS,
+    OPTION_SYMPTOM_ACTIVE_HOURS,
     OPTION_WEEKLY_REPORT,
     WELLBEING_IMAGES_OPTION,
     WELLBEING_STATES,
@@ -52,6 +56,7 @@ _AREA_FORM_FIELDS: dict[str, str] = {
     "area_drink": areas.AREA_DRINK,
     "area_bp": areas.AREA_BP,
     "area_wellbeing": areas.AREA_WELLBEING,
+    "area_symptoms": areas.AREA_SYMPTOMS,
     "area_labs": areas.AREA_LABS,
 }
 
@@ -467,6 +472,20 @@ class HealthOMatOptionsFlow(config_entries.OptionsFlow):
                         "area_wellbeing",
                         default=current_areas[areas.AREA_WELLBEING],
                     ): bool,
+                    vol.Optional(
+                        "area_symptoms",
+                        default=current_areas[areas.AREA_SYMPTOMS],
+                    ): bool,
+                    vol.Optional(
+                        "symptom_active_hours",
+                        default=int(
+                            self._option(OPTION_SYMPTOM_ACTIVE_HOURS, DEFAULT_SYMPTOM_ACTIVE_HOURS)
+                            or DEFAULT_SYMPTOM_ACTIVE_HOURS
+                        ),
+                    ): vol.All(
+                        vol.Coerce(int),
+                        vol.Range(min=MIN_SYMPTOM_ACTIVE_HOURS, max=MAX_SYMPTOM_ACTIVE_HOURS),
+                    ),
                     vol.Optional(
                         "area_labs",
                         default=current_areas[areas.AREA_LABS],

@@ -75,6 +75,8 @@ def test_async_set_value_falls_back_to_default_lexicon_without_options():
 
 _ENTRY_ID = "test-entry-1"
 _FREETEXT_ID = "test-entry-1_text_freetext"
+# REQ-HOM-136: Symptom-Freitext.
+_SYMPTOM_TEXT_ID = "test-entry-1_text_symptom_freetext"
 
 
 def _text_setup(options: dict) -> set[str]:
@@ -99,17 +101,20 @@ def _text_setup(options: dict) -> set[str]:
 
 def test_text_setup_old_entry_without_options_has_drink_area():
     """[REQ-HOM-009] Alt-Entry ohne areas-Option = Getränke + BP aktiv."""
-    assert _text_setup({}) == {_FREETEXT_ID, _NOTE_ID}
+    assert _text_setup({}) == {_FREETEXT_ID, _NOTE_ID, _SYMPTOM_TEXT_ID}
 
 
 def test_text_setup_drink_disabled_creates_no_freetext_entity():
     """[REQ-HOM-009] drink AUS → kein Freitext-Entity (BP bleibt aktiv)."""
-    assert _text_setup({"areas": {"drink": False}}) == {_NOTE_ID}
+    assert _text_setup({"areas": {"drink": False}}) == {_NOTE_ID, _SYMPTOM_TEXT_ID}
 
 
 def test_text_setup_only_drink_when_bp_and_wellbeing_disabled():
     """[REQ-HOM-009] bp + wellbeing AUS ändert nichts (Text ist Drink-only)."""
-    assert _text_setup({"areas": {"bp": False, "wellbeing": False}}) == {_FREETEXT_ID}
+    assert _text_setup({"areas": {"bp": False, "wellbeing": False}}) == {
+        _FREETEXT_ID,
+        _SYMPTOM_TEXT_ID,
+    }
 
 
 def test_text_unique_ids_stable_across_area_toggle():
@@ -118,8 +123,8 @@ def test_text_unique_ids_stable_across_area_toggle():
     off_ids = _text_setup({"areas": {"drink": False}})
     on_again_ids = _text_setup({"areas": {"drink": True}})
 
-    assert on_ids == {_FREETEXT_ID, _NOTE_ID}
-    assert off_ids == {_NOTE_ID}
+    assert on_ids == {_FREETEXT_ID, _NOTE_ID, _SYMPTOM_TEXT_ID}
+    assert off_ids == {_NOTE_ID, _SYMPTOM_TEXT_ID}
     assert on_again_ids == on_ids
 
 
@@ -145,12 +150,12 @@ def _note_entity(options: dict | None = None):
 
 def test_measurement_note_entity_created_when_bp_active():
     """[REQ-HOM-010] BP aktiv → Freitext + Mess-Notiz."""
-    assert _text_setup({}) == {_FREETEXT_ID, _NOTE_ID}
+    assert _text_setup({}) == {_FREETEXT_ID, _NOTE_ID, _SYMPTOM_TEXT_ID}
 
 
 def test_measurement_note_entity_absent_when_bp_disabled():
     """[REQ-HOM-010] bp AUS → nur Freitext-Entity."""
-    assert _text_setup({"areas": {"bp": False}}) == {_FREETEXT_ID}
+    assert _text_setup({"areas": {"bp": False}}) == {_FREETEXT_ID, _SYMPTOM_TEXT_ID}
 
 
 def test_measurement_note_unique_id_is_stable():

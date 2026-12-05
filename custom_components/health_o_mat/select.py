@@ -3,18 +3,27 @@
 from __future__ import annotations
 
 from homeassistant.components.select import SelectEntity
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from . import areas, logic
-from .const import DOMAIN, WELLBEING_IMAGES_OPTION, WELLBEING_STATES
+from .const import (
+    DOMAIN,
+    OPTION_SYMPTOM_CUSTOM,
+    WELLBEING_IMAGES_OPTION,
+    WELLBEING_STATES,
+)
 from .entity import HealthOMatEntity, signal_refresh
 
 
 async def async_setup_entry(hass, entry, async_add_entities) -> None:
     coord = hass.data[DOMAIN][entry.entry_id]["coordinator"]
     store = hass.data[DOMAIN]["shared"]["store"]
-    if areas.active_areas(entry.options)[areas.AREA_WELLBEING]:
+    active = areas.active_areas(entry.options)
+    if active[areas.AREA_WELLBEING]:
         async_add_entities([WellbeingSelect(coord, entry, store)])
+    if active[areas.AREA_SYMPTOMS]:
+        async_add_entities([SymptomPickerSelect(coord, entry, store)])
 
 
 class WellbeingSelect(HealthOMatEntity, SelectEntity):
@@ -69,3 +78,36 @@ class WellbeingSelect(HealthOMatEntity, SelectEntity):
             "reported_at": wb.get("ts"),
             "history_json": __import__("json").dumps(history, ensure_ascii=False),
         }
+
+
+class SymptomPickerSelect(HealthOMatEntity, SelectEntity):
+    """Symptom-Auswahl für die Schnell-Eingabe (REQ-HOM-136).
+
+    Der gewählte Key liegt in `store.inputs["symptom_picker"]` (bereits
+    persistiertes Dict, kein Schema-Bump) — dadurch überlebt die Auswahl einen
+    Neustart, genau wie die Blutdruck-Eingabefelder (REQ-HOM-104).
+    """
+
+    _attr_translation_key = "symptom_picker"
+    _attr_icon = "mdi:clipboard-pulse-outline"
+
+    def __init__(self, coordinator, entry, store) -> None:
+        super().__init__(coordinator, entry, "select_symptom_picker")
+        self._store = store
+
+    def _symptoms(self) -> dict:
+        return logic.effective_symptoms(self._entry.options.get(OPTION_SYMPTOM_CUSTOM))
+
+    @property
+    def options(self) -> list[str]:
+        return list(self._symptoms())
+
+    @property
+    def current_option(self) -> str | None:
+        return logic.symptom_picker_key(self._store.inputs(self._entry.entry_id), self._symptoms())
+
+    async def async_select_option(self, option: str) -> None:
+        if option not in self._symptoms():
+            raise HomeAssistantError(f"Unbekanntes Symptom: {option}")
+        await self._store.set_inputs(self._entry.entry_id, "symptom_picker", option)
+        signal_refresh(self.hass, self._entry.entry_id)
