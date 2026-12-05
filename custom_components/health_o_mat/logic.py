@@ -1222,6 +1222,10 @@ def symptom_trend(
     (gleiche Regel wie `drinks_trend`).
     """
     events = _symptom_events(entries)
+    # Guard: `days` divides the sums below. Both callers use the default 7, but
+    # a zero/negative value would raise ZeroDivisionError inside a sensor read.
+    if not isinstance(days, int) or days <= 0:
+        return None
     recent_start = now - timedelta(days=days)
     previous_start = recent_start - timedelta(days=days)
 
@@ -1310,7 +1314,10 @@ def symptom_active(
                 "expires_at": (ts + window).isoformat(),
             }
         )
-    active.sort(key=lambda entry: entry["since"] or "", reverse=True)
+    # Sort on the PARSED timestamp, never on the raw string: ISO strings with
+    # different offsets ("…+01:00" vs "…Z") do not order lexicographically by
+    # instant, so a string sort would rank a newer entry below an older one.
+    active.sort(key=lambda entry: _parse_ts(entry["since"]) or now, reverse=True)
     active.sort(key=lambda entry: entry["intensity"], reverse=True)
     return active
 

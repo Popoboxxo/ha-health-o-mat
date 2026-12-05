@@ -2887,3 +2887,39 @@ def test_req_hom_136_history_maps_include_symptoms():
     assert logic.REMOVE_LAST_METHOD_BY_KIND["symptoms"] == "remove_last_symptom"
     assert logic.normalize_history_kind("symptom") == "symptoms"
     assert logic.normalize_history_kind("symptom_entries") == "symptoms"
+
+
+def test_req_hom_136_symptom_active_sorts_across_different_offsets():
+    """[REQ-HOM-136] `since`-Sortierung vergleicht Zeitpunkte, nicht Strings.
+
+    Regression: die Liste wurde nach dem ROH-String sortiert. Zwei ISO-Strings
+    mit unterschiedlichem Offset ("+01:00" vs "Z") ordnen lexikographisch nicht
+    nach Zeitpunkt, ein neuerer Eintrag landete also hinter einem älteren.
+    """
+    now = datetime(2026, 12, 5, 12, 0, tzinfo=_BERLIN)
+    entries = [
+        # 10:00 Berlin == 09:00 UTC -> der ÄLTERE Eintrag, aber "…Z" > "+01:00"
+        {"ts": "2026-12-05T09:00:00Z", "symptom_key": "pain", "intensity": 5},
+        # 11:00 Berlin == 10:00 UTC -> der NEUERE Eintrag
+        {"ts": "2026-12-05T11:00:00+01:00", "symptom_key": "nausea", "intensity": 5},
+    ]
+
+    active = logic.symptom_active(entries, now, window_hours=12)
+
+    assert [item["key"] for item in active] == ["nausea", "pain"]
+
+
+def test_req_hom_136_symptom_trend_rejects_non_positive_days():
+    """[REQ-HOM-136] `days <= 0` liefert None statt ZeroDivisionError.
+
+    Beide Aufrufer nutzen den Default 7; der Guard schützt trotzdem davor, dass
+    ein künftiger Aufrufer die Sensor-Auswertung mit einer Division durch Null
+    zum Absturz bringt.
+    """
+    now = datetime(2026, 12, 5, 12, 0, tzinfo=_BERLIN)
+    entries = [
+        {"ts": (now - timedelta(days=1)).isoformat(), "symptom_key": "pain", "intensity": 5},
+    ]
+
+    assert logic.symptom_trend(entries, now, days=0) is None
+    assert logic.symptom_trend(entries, now, days=-3) is None

@@ -2892,3 +2892,25 @@ def test_req_hom_136_active_symptom_entries_sort_by_instant(mock_store_fixture):
 
     assert [item["symptom_key"] for item in ordered] == ["headache", "nausea"]
     assert store.last_active_symptom("e1")["symptom_key"] == "nausea"
+
+
+def test_req_hom_136_add_symptom_caps_and_trims_note_in_the_store(mock_store_fixture):
+    """[REQ-HOM-136] Der Notiz-Cap liegt im Store, nicht nur im Service.
+
+    Der REST-Service kürzt und das WS-Schema weist >255 ab — ein interner
+    Aufrufer (Import/Restore) käme an beiden vorbei und schriebe eine
+    überlange Notiz, die Panel- und CSV-Vertrag nicht erwarten. Umschließende
+    Leerzeichen fallen ebenfalls hier weg, damit eine "leere" Notiz als None
+    gespeichert wird statt als Whitespace.
+    """
+    store, _ = mock_store_fixture
+    _async_test(store.async_load())
+
+    _async_test(store.add_symptom("e1", "2026-12-05T08:00:00+01:00", "pain", 5, note="x" * 400))
+    _async_test(store.add_symptom("e1", "2026-12-05T09:00:00+01:00", "pain", 5, note="  hi  "))
+    _async_test(store.add_symptom("e1", "2026-12-05T10:00:00+01:00", "pain", 4, note="   "))
+
+    entries = store.entry("e1")["symptom_entries"]
+    assert len(entries[0]["note"]) == store_module.SYMPTOM_NOTE_MAX_LEN
+    assert entries[1]["note"] == "hi"
+    assert entries[2]["note"] is None

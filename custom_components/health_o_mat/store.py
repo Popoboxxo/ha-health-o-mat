@@ -51,6 +51,7 @@ from .const import (
     MAIN_STORE_KEY,
     STORE_SCHEMA_VERSION,
     STORE_VERSION,
+    SYMPTOM_NOTE_MAX_LEN,
 )
 from .logic import lab_report_matches
 
@@ -1347,12 +1348,21 @@ class HealthOMatStore:
         (die Aggregation filtert ihn, der Verlauf zeigt ihn).
         """
         entry = self.entry(entry_id)
+        # The note cap belongs in the STORE, not only in the two entry points:
+        # the REST service truncates and the WS schema rejects >255, but an
+        # internal caller (import, restore, future code) would otherwise write
+        # an over-long note the panel/CSV contract does not expect. Idempotent
+        # for values already within the limit.
+        normalized_note = str(note).strip()[:SYMPTOM_NOTE_MAX_LEN] if note else ""
+        # An all-whitespace note is "no note", not an empty string: the panel,
+        # CSV and backup all treat a missing note as None.
+        normalized_note = normalized_note or None
         event = {
             "id": str(uuid.uuid4()),
             "ts": ts_iso,
             "symptom_key": symptom_key,
             "intensity": int(intensity),
-            "note": note,
+            "note": normalized_note,
             "src": src,
             "created_at": created_ts_iso or _now_iso(),
             "voided_at": None,
