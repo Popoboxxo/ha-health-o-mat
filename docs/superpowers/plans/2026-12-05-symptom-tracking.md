@@ -492,6 +492,26 @@ Erkenntnisse aus dem ersten echten Lauf (alle behoben):
   Schalter/-Tabs aufnehmen.
 - Der Bootstrap schreibt `area_symptoms`/`area_labs` jetzt explizit.
 
+Zwei **echte Produktfehler**, die erst der Live-Lauf zeigte (Markup-Tests
+konnten beide nicht sehen, weil sie nur gerendertes HTML prüfen):
+
+1. `WS.addSymptom`, `WS.addSymptomText` und `WS.undoSymptom` fehlten im
+   geteilten `WS`-Objekt (`health-o-mat-panel-base.js`). Das Panel sendete
+   damit `type: undefined` — der Symptom-Tab rendert vollständig, schreibt
+   aber nie etwas. Fix + Guard-Test
+   `test_every_used_ws_command_is_exported` (prüft jedes `WS.<key>` aller
+   Module gegen die Definition).
+2. `restore._resolve_persons` wandte den `persons`-Filter **nach** der
+   Auflösung an: eine fremde, mehrdeutige Person im Backup ließ den ganzen
+   Plan scheitern, obwohl sie gar nicht ausgewählt war. Auflösungsprobleme
+   werden jetzt aufgeschoben und nur für tatsächlich gefilterte Quellen
+   gemeldet; der Filtervertrag (Slug, Quelle-ID, `person_map`-Schlüssel und
+   -Ziel) bleibt unverändert.
+
+Zusätzlich gehärtet: `_wait_state_available` im Measurement-Note-E2E — ein
+Registry-Eintrag ist noch kein Live-State, und ein `text.set_value` in diesem
+Fenster schreibt stillschweigend nichts.
+
 1. Service-Pfad schreibt Eintrag; Sensor-Update sichtbar.
 2. Freitext-Pfad bucht korrekt; Fehlerfall schreibt nichts.
 3. `intensity: 0` beendet; Sensor „aktiv" fällt auf 0.
