@@ -5,6 +5,64 @@ All notable changes to HA Health-O-Mat are documented here. The format follows
 [Semantic Versioning](https://semver.org/). Older releases are available on the
 [GitHub releases page](https://github.com/Popoboxxo/ha-health-o-mat/releases).
 
+## [0.23.1] — 2026-12-05
+
+### Fixed
+
+- **Frontend cache buster on 0.23.0 was stale:** `?v=`, `PANEL_VERSION` and
+  `CARD_VERSION` were still on `0.22.1` while `manifest.version` was `0.23.0`.
+  Browsers therefore kept serving the cached 0.22.1 panel/card modules after the
+  update, so the 0.23.0 changes were invisible. Everything is now on `0.23.1`
+  and the two guard tests
+  (`test_every_version_query_matches_manifest_version`,
+  `test_js_version_constants_match_manifest_version`) are green again.
+- **Missing release documentation for 0.23.0:** `CHANGELOG.md` and
+  `docs/RELEASE-NOTES-0.23.0.md` are added retrospectively.
+
+### Notes
+
+- **No breaking change, no migration, no schema bump:** no `unique_id`, entity
+  id, `translation_key` or entity-set change; store schema stays `5`, config
+  entry version `3`, `BACKUP_VERSION` `3`.
+- **Restart Home Assistant after the update** so the cached frontend JS modules
+  are reloaded — this is the whole point of this patch.
+
+## [0.23.0] — 2026-11-20
+
+### Added
+
+- **Multi-unit read path for lab values (REQ-HOM-135):** the new WebSocket
+  command `health_o_mat/get_lab_value` returns the current active lab value
+  converted on read into a requested (or resolved) target unit. The response
+  carries the display `value`/`unit`/`decimals` plus `canonical_value`/
+  `canonical_unit`/`reported_value`/`reported_unit`/`ts` as provenance. Unknown
+  or unallowed target units answer `unsupported_unit`, a missing value
+  `no_active_value`. Storage, sensor state, `native_unit_of_measurement`, CSV
+  and the entity set stay canonical.
+
+### Changed
+
+- **Unified `daily_goal_ml` validation bounds:** a single source in `const.py`
+  replaces three previously diverging literals (config flow, number entity,
+  WebSocket settings).
+
+### Fixed
+
+- **Free-text length limits:** new input length limits for free-text fields.
+
+### Tests
+
+- Lab oracle parity across all 41 markers (JS ↔ Python) and wellbeing-mirror
+  parity sourced from `logic.py`.
+
+### Notes
+
+- **No breaking change, no migration, no schema bump:** no `unique_id`, entity
+  id, `translation_key` or entity-set change; store schema stays `5`, config
+  entry version `3`, `BACKUP_VERSION` `3`.
+- **Restart Home Assistant after the update** so the cached frontend JS modules
+  are reloaded.
+
 ## [0.22.1] — 2026-11-17
 
 ### Fixed
