@@ -152,12 +152,13 @@ export const WS = {
 };
 
 /* Feature areas per person (mirrors areas.py). A missing key means "enabled". */
-export const AREA_KEYS = ["drink", "bp", "wellbeing", "labs"];
+export const AREA_KEYS = ["drink", "bp", "wellbeing", "symptoms", "labs"];
 
 export const AREA_LABELS = {
   drink: "Trinken",
   bp: "Blutdruck",
   wellbeing: "Wohlbefinden",
+  symptoms: "Symptome",
   labs: "Laborwerte",
 };
 
@@ -171,6 +172,8 @@ export const TABS = [
     labelKey: "ui_common_area_wellbeing",
     area: "wellbeing",
   },
+  // Subjektives Empfinden gehört neben das Wohlbefinden, nicht zu den Messwerten.
+  { key: "symptoms", label: "Symptome", labelKey: "ui_panel_tab_symptoms", area: "symptoms" },
   { key: "labs", label: "Laborwerte", labelKey: "ui_panel_tab_labs", area: "labs" },
 ];
 
@@ -179,6 +182,7 @@ export const TAB_HISTORY_KIND = {
   drink: "drinks",
   bp: "blood_pressure",
   wellbeing: "wellbeing",
+  symptoms: "symptoms",
 };
 
 /* Korrektur-Ziel -> Anzeige-Label (Filter/Statustexte). */
@@ -186,12 +190,14 @@ export const HISTORY_KIND_LABELS = {
   drinks: "Getränke",
   blood_pressure: "Blutdruck",
   wellbeing: "Wohlbefinden",
+  symptoms: "Symptome",
 };
 
 export const HISTORY_KIND_KEYS = {
   drinks: "ui_common_kind_drinks",
   blood_pressure: "ui_common_kind_blood_pressure",
   wellbeing: "ui_common_kind_wellbeing",
+  symptoms: "ui_common_kind_symptoms",
 };
 
 /* Maximal gerenderte Einträge je Verlauf (die API liefert bereits neueste
@@ -235,6 +241,9 @@ export const SETTINGS_LIMITS = {
   quickMlMax: 10000,
   maxQuickDrinks: 4,
   minQuickDrinks: 1,
+  // Symptom activity window (REQ-HOM-136); mirrors const.py 1..72.
+  symptomHoursMin: 1,
+  symptomHoursMax: 72,
 };
 
 /* Display fallbacks used ONLY when `get_settings` omits a key (the contract

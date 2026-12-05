@@ -50,7 +50,7 @@ import {
   wsErrorText,
   WS,
   errMsg,
-} from "./health-o-mat-panel-base.js?v=0.22.1";
+} from "./health-o-mat-panel-base.js?v=0.24.0";
 
 /* ---- Overview (L2 start) ------------------------------------------------- */
 
@@ -209,6 +209,7 @@ export function renderDetail(panel) {
   let content;
   if (activeTab === "bp") content = bpTab(panel, data, entryId);
   else if (activeTab === "wellbeing") content = wellbeingTab(panel, data, entryId);
+  else if (activeTab === "symptoms") content = symptomsTab(panel, data, entryId);
   else if (activeTab === "labs") content = labsTab(panel, data, entryId);
   else if (activeTab === "drink") content = drinkTab(panel, data, entryId);
   else {
@@ -316,6 +317,14 @@ function bpHistoryText(entry) {
 
 /* Wohlbefinden-Verlaufseintrag: die History-API liefert nur den Key; Label,
  * Emoji/Bild und Score kommen aus der serverseitigen Skala der Person. */
+/* Symptom-Verlaufszeile: Anzeigename + Intensität (+ Notiz). */
+function symptomHistoryText(panel, entryId, entry) {
+  const label = panel._symptomLabel(entryId, entry && entry.symptom_key);
+  const intensity = entry && entry.intensity != null ? `\u00B7 ${entry.intensity} / 10` : "";
+  const note = entry && entry.note ? `\u2013 ${entry.note}` : "";
+  return [label, intensity, note].filter(Boolean).join(" ");
+}
+
 function wellbeingHistoryView(panel, entryId, entry) {
   const scale = wellbeingScale(panel._data && panel._data[entryId]);
   const key = String(entry && entry.key ? entry.key : "").toLowerCase();
@@ -348,6 +357,8 @@ function historyItemHtml(panel, entryId, kind, entry) {
     body = `<span class="history-text">${escapeHtml(drinkHistoryText(entry))}</span>`;
   } else if (kind === "blood_pressure") {
     body = `<span class="history-text">${escapeHtml(bpHistoryText(entry))}</span>`;
+  } else if (kind === "symptoms") {
+    body = `<span class="history-text">${escapeHtml(symptomHistoryText(panel, entryId, entry))}</span>`;
   } else {
     const view = wellbeingHistoryView(panel, entryId, entry);
     body =
@@ -868,6 +879,188 @@ function wellbeingTab(panel, data, entryId) {
       ${last}
       ${undo}
     </div>${scoreForm}${chartHtml}${historySection(panel, entryId, "wellbeing")}`;
+}
+
+
+/* ---- Tab: Symptome (REQ-HOM-136) ---------------------------------------- */
+
+/* Gesamtleiste: Tagesbelastung, Episoden, 7-Tage-Trend, aktive Anzahl. */
+function symptomKpiRow(data) {
+  const symptoms = (data && data.symptoms) || {};
+  const today = symptoms.today || {};
+  const trend = symptoms.trend || null;
+  const active = Array.isArray(symptoms.active) ? symptoms.active.length : 0;
+  const trendText =
+    trend && typeof trend.percent === "number"
+      ? `${trend.percent > 0 ? "\u2191" : trend.percent < 0 ? "\u2193" : "\u2192"} ${trend.percent} %`
+      : "\u2013";
+  return `<div class="kpi-row">
+      <div class="kpi"><span class="kpi-value">${escapeHtml(String(toNumber(today.load, 0)))}</span>
+        <span class="kpi-label">${escapeHtml(t("ui_panel_symptom_load", "Belastung heute"))}</span></div>
+      <div class="kpi"><span class="kpi-value">${escapeHtml(String(toNumber(today.episodes, 0)))}</span>
+        <span class="kpi-label">${escapeHtml(t("ui_panel_symptom_episodes", "Episoden"))}</span></div>
+      <div class="kpi"><span class="kpi-value">${escapeHtml(trendText)}</span>
+        <span class="kpi-label">${escapeHtml(t("ui_panel_symptom_trend", "7-Tage-Trend"))}</span></div>
+      <div class="kpi"><span class="kpi-value">${escapeHtml(String(active))}</span>
+        <span class="kpi-label">${escapeHtml(t("ui_panel_symptom_active_count", "Aktiv"))}</span></div>
+    </div>`;
+}
+
+/* Aktive Symptome inkl. "aktiv bis" und Beenden-Knopf je Zeile. */
+function symptomActiveList(panel, data) {
+  const symptoms = (data && data.symptoms) || {};
+  const active = Array.isArray(symptoms.active) ? symptoms.active : [];
+  if (!active.length) {
+    return `<div class="muted">${escapeHtml(
+      t("ui_panel_symptom_none_active", "Aktuell ist kein Symptom aktiv.")
+    )}</div>`;
+  }
+  const rows = active
+    .map((item) => {
+      const until = item.expires_at ? entryTime(item.expires_at) : "";
+      const untilText = until
+        ? ` \u00B7 ${t("ui_panel_symptom_active_until", "aktiv bis")} ${until}`
+        : "";
+      return `<li class="history-item" data-symptom-key="${escapeHtml(item.key)}">
+          <div class="history-main">
+            <span class="history-time">${escapeHtml(entryTime(item.since))}</span>
+            <span class="history-text">${escapeHtml(String(item.intensity))} / 10${escapeHtml(untilText)}${
+              item.note ? ` \u2013 ${escapeHtml(item.note)}` : ""
+            }</span>
+          </div>
+          <div class="history-actions">
+            <button class="btn ghost" data-action="symptom-clear" data-key="${escapeHtml(
+              item.key
+            )}" type="button"${panel._busy ? " disabled" : ""}>${escapeHtml(
+              t("ui_panel_symptom_clear", "Beendet")
+            )}</button>
+          </div>
+        </li>`;
+    })
+    .join("");
+  return `<ul class="history-list">${rows}</ul>`;
+}
+
+/* Häufigkeitstabelle der letzten 30 Tage. */
+function symptomFrequencyTable(data) {
+  const symptoms = (data && data.symptoms) || {};
+  const frequency = symptoms.frequency || {};
+  const catalog = Array.isArray(symptoms.catalog) ? symptoms.catalog : [];
+  const byKey = new Map(catalog.map((entry) => [entry.key, entry]));
+  const rows = Object.entries(frequency)
+    .sort((a, b) => toNumber(b[1].episodes, 0) - toNumber(a[1].episodes, 0))
+    .map(([key, value]) => {
+      const label = (byKey.get(key) || {}).name || key;
+      return `<tr><td>${escapeHtml(label)}</td><td>${escapeHtml(
+        String(toNumber(value.episodes, 0))
+      )}</td><td>${escapeHtml(String(toNumber(value.days, 0)))}</td></tr>`;
+    })
+    .join("");
+  if (!rows) {
+    return `<div class="muted">${escapeHtml(
+      t("ui_panel_symptom_frequency_empty", "Keine Symptome in den letzten 30 Tagen.")
+    )}</div>`;
+  }
+  return `<table class="data-table">
+      <thead><tr>
+        <th>${escapeHtml(t("ui_panel_symptom_frequency_symptom", "Symptom"))}</th>
+        <th>${escapeHtml(t("ui_panel_symptom_frequency_episodes", "Episoden"))}</th>
+        <th>${escapeHtml(t("ui_panel_symptom_frequency_days", "Tage"))}</th>
+      </tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+}
+
+export function symptomsTab(panel, data, entryId) {
+  const symptoms = (data && data.symptoms) || {};
+  const catalog = Array.isArray(symptoms.catalog) ? symptoms.catalog : [];
+  const scaleMax = toNumber(symptoms.scale_max, 10);
+  const windowHours = toNumber(symptoms.active_window_hours, 12);
+  const disabled = panel._busy ? " disabled" : "";
+
+  const options = catalog
+    .map(
+      (entry) =>
+        `<option value="${escapeHtml(entry.key)}"${
+          entry.key === panel._symptomPickerValue(entryId) ? " selected" : ""
+        }>${escapeHtml(entry.name || entry.key)}</option>`
+    )
+    .join("");
+
+  const disclaimer =
+    symptoms.hide_disclaimer === true
+      ? ""
+      : `<div class="disclaimer muted">${escapeHtml(
+          t(
+            "ui_panel_symptom_disclaimer",
+            "Symptome werden gezählt, nicht bewertet. Keine medizinische Beratung."
+          )
+        )}</div>`;
+
+  if (!catalog.length) {
+    return `${disclaimer}${messageHtml(
+      t("ui_panel_symptom_empty", "Noch kein Symptom erfasst."),
+      false
+    )}`;
+  }
+
+  const draft = panel._symptomDraftIntensity(entryId, scaleMax);
+  const formError = panel._formError
+    ? `<div class="msg error">${escapeHtml(panel._formError)}</div>`
+    : "";
+
+  const form = `<form class="card" data-form="symptom">
+      <div class="muted">${escapeHtml(t("ui_panel_symptom_question", "Was bemerkst du?"))}</div>
+      ${tsFieldHtml(panel, "symptom-ts")}
+      <label class="field">${escapeHtml(t("ui_panel_symptom_pick", "Symptom"))}
+        <select data-field="symptom-key">${options}</select>
+      </label>
+      <label class="field">${escapeHtml(t("ui_panel_symptom_intensity", "Intensität"))}
+        <input type="number" inputmode="numeric" min="0" max="${scaleMax}" step="1"
+          data-field="symptom-intensity" value="${escapeHtml(String(draft))}" />
+      </label>
+      <label class="field">${escapeHtml(t("ui_panel_symptom_note", "Notiz (optional)"))}
+        <input type="text" maxlength="255" data-field="symptom-note" />
+      </label>
+      <div class="actions">
+        <button class="btn" type="submit"${disabled}>${escapeHtml(
+          t("ui_panel_symptom_report", "Melden")
+        )}</button>
+        <button class="btn ghost" type="button" data-action="symptom-clear-picked"${disabled}>${escapeHtml(
+          t("ui_panel_symptom_clear", "Beendet")
+        )}</button>
+      </div>
+      ${formError}
+    </form>`;
+
+  const hint = symptoms.hide_disclaimer === true
+    ? ""
+    : `<div class="muted small">${escapeHtml(
+        t(
+          "ui_panel_symptom_correlation_hint",
+          "Tipp: Stelle die Symptom-Belastung im Verlaufsgraphen zusammen mit Trinken, Koffein, Blutdruck oder Wohlbefinden dar, um Zusammenhänge zu sehen."
+        )
+      )}</div>`;
+
+  return `${disclaimer}${symptomKpiRow(data)}
+    <div class="card">
+      <div class="card-title">${escapeHtml(
+        t("ui_panel_symptom_active_title", "Aktive Symptome")
+      )}</div>
+      <div class="muted small">${escapeHtml(
+        t("ui_panel_symptom_pick", "Symptom")
+      )} · ${windowHours} h</div>
+      ${symptomActiveList(panel, data)}
+    </div>
+    ${form}
+    <div class="card">
+      <div class="card-title">${escapeHtml(
+        t("ui_panel_symptom_frequency_title", "Häufigkeit (30 Tage)")
+      )}</div>
+      ${symptomFrequencyTable(data)}
+    </div>
+    ${historySection(panel, entryId, "symptoms")}
+    ${hint}`;
 }
 
 /* ---- Tab: Laborwerte (REQ-HOM-122) ---------------------------------------- */

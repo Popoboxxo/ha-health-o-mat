@@ -33,6 +33,12 @@ KNOWN_SUFFIXES: dict[str, set[str]] = {
         "drinks_trend",
         "bp_trend",
         "blood_pressure_category",
+        # REQ-HOM-136: Symptom-Aggregate (englisch gepinnte object_ids).
+        "symptom_load_today",
+        "active_symptoms",
+        "symptom_trend",
+        "symptom_frequency",
+        "last_symptom",
     },
     "binary_sensor": {"daily_goal_reached", "blood_pressure_warning"},
     "button": {
@@ -49,6 +55,8 @@ KNOWN_SUFFIXES: dict[str, set[str]] = {
         "report_very_good",
         "report_great",
         "report_excellent",
+        "log_symptom",
+        "symptom_ended",
         "quick_drink_1",
         "quick_drink_2",
         "quick_drink_3",
@@ -62,9 +70,10 @@ KNOWN_SUFFIXES: dict[str, set[str]] = {
         "new_reading_systolic",
         "new_reading_diastolic",
         "new_reading_pulse",
+        "symptom_intensity",
     },
-    "select": {"wellbeing"},
-    "text": {"log_drink_free_text"},
+    "select": {"wellbeing", "symptom"},
+    "text": {"log_drink_free_text", "log_symptom_free_text"},
 }
 
 
@@ -121,7 +130,10 @@ CARD_KEYS = {
     "show_blood_pressure_input",
     "show_wellbeing_input",
     "show_wellbeing_numeric",
+    "show_symptoms",
+    "show_symptom_input",
     "show_undo",
+    "symptoms",
     "person_mode",
     "person_filter",
     "default_person",

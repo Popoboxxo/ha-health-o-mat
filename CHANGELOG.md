@@ -5,6 +5,76 @@ All notable changes to HA Health-O-Mat are documented here. The format follows
 [Semantic Versioning](https://semver.org/). Older releases are available on the
 [GitHub releases page](https://github.com/Popoboxxo/ha-health-o-mat/releases).
 
+## [0.24.0] — 2026-12-05
+
+### Added
+
+- **Symptom tracking (REQ-HOM-136):** symptoms are captured as point events with
+  timestamp, intensity **0–10** and an optional note. A curated catalog of **16
+  symptoms** ships with the integration; each person can add custom symptoms
+  (stable slugs, collision suffixing — the lab-marker pattern).
+- **Aggregate bar in panel and card:** daily load (sum of intensities), episode
+  count, 7-day trend with a minimum-data guard (no percentage from a single
+  entry) and the currently active symptoms.
+- **Frequency view:** episodes and affected days per symptom over the last 30
+  days.
+- **Both ways to end a symptom:** an explicit `intensity: 0` entry ends it
+  immediately, and a symptom without a new entry stops being active after a
+  **configurable** `symptom_active_hours` (default **12 h**, range **1–72 h**).
+  The automatic expiry is a pure read-time rule — nothing is written to the
+  store and the history stays honest.
+- **Five sensors** (`symptoms_today_load`, `symptoms_active`, `symptoms_trend`,
+  `symptoms_frequency`, `symptom_last`) plus a select, a number, a free-text
+  field and two buttons for headless input. The aggregated `measurement` sensors
+  feed Home Assistant long-term statistics, so the load can be charted against
+  drinks, caffeine, blood pressure or wellbeing.
+- **Services `add_symptom` / `remove_last_symptom`** and the WebSocket commands
+  `add_symptom` / `undo_symptom`; history, void and restore support the new
+  `symptoms` kind.
+- **Free-text parser:** `"Kopfschmerzen 7"`, `"Übelkeit 4 nach dem Essen"`,
+  `"Schwindel"` (default intensity 5), `"kopfschmerz 0"` (ends it).
+- **CSV dataset `symptoms`** for external correlation, plus symptom backup and
+  restore (`symptom_options`).
+
+### Changed
+
+- **New per-person area `symptoms`** (missing key = active, like the other
+  areas), switchable in the admin mask and the options flow.
+- **Store schema v6:** adds `symptom_entries` per person with an idempotent
+  migrator; existing data is untouched.
+- **Shared retention:** symptoms follow the common `retention_months` option —
+  no separate control (decision D8).
+
+### Notes
+
+- **No breaking change:** no `unique_id`, entity id or `translation_key` change
+  on existing entities. Store schema moves 5 → 6 with a registered migrator;
+  `BACKUP_VERSION` stays `3` (additive section).
+- **Action item:** after the update every person gets the new symptom entities
+  (additive). Disable them via the `symptoms` area if unwanted.
+- **Restart Home Assistant after the update** so the cached frontend modules are
+  reloaded (cache buster, `PANEL_VERSION` and `CARD_VERSION` are on `0.24.0`).
+
+## [0.23.1] — 2026-12-05
+
+### Fixed
+
+- **Frontend cache buster was stale on 0.23.0:** `?v=`, `PANEL_VERSION` and
+  `CARD_VERSION` still said `0.22.1` while `manifest.version` was `0.23.0`, so
+  browsers kept serving the cached modules. Everything is on `0.23.1` now.
+
+## [0.23.0] — 2026-11-20
+
+### Added
+
+- **Multi-unit read path for lab values (REQ-HOM-135):** `get_lab_value` returns
+  the current active lab value converted into a requested or resolved unit.
+
+### Changed
+
+- **Unified `daily_goal_ml` validation bounds** from a single source in
+  `const.py`; new length limits for free-text fields.
+
 ## [0.22.1] — 2026-11-17
 
 ### Fixed

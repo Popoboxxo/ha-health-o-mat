@@ -1226,7 +1226,16 @@
     "ui_admin_symptom_active_hours": "Symptom gilt als aktiv für (Stunden)",
     "ui_admin_symptom_active_hours_hint": "Ein Symptom ohne neuen Eintrag ist nach dieser Zeit automatisch nicht mehr aktiv (1–72 Stunden). Der explizite „Beendet“-Eintrag beendet es immer sofort.",
     "ui_admin_symptom_custom": "Eigene Symptome",
-    "ui_admin_symptom_custom_hint": "Name und optionales Icon eigener Symptome."
+    "ui_admin_symptom_custom_hint": "Name und optionales Icon eigener Symptome.",
+    "ui_common_kind_symptoms": "Symptome",
+    "ui_common_add": "Hinzufügen",
+    "ui_editor_symptoms": "Symptome (Belastung, Trend, aktive)",
+    "ui_editor_symptom_input": "Symptom melden",
+    "ui_panel_val_symptom": "Bitte eine ganze Zahl zwischen 0 und {max} eingeben.",
+    "ui_panel_val_symptom_hours": "Symptom-Aktivitätsfenster: ganze Zahl zwischen {min} und {max} Stunden.",
+    "ui_admin_symptom_custom_empty": "Noch keine eigenen Symptome.",
+    "ui_admin_symptom_custom_icon": "Icon",
+    "ui_admin_symptom_hide_disclaimer": "Medizin-Hinweis im Symptom-Tab ausblenden"
   },
   "exceptions": {
     "no_person_configured": {

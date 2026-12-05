@@ -2168,3 +2168,85 @@ def test_req_hom_134_legacy_backup_without_default_units_stays_readable():
 
     assert doc["lab_options"] == lab_options
     assert "lab_default_units" not in doc["lab_options"]["e1"]
+
+
+# --- REQ-HOM-136: Symptome in Export und Backup -----------------------------
+
+
+def _symptom_export_hass(tmp_path: Path) -> MagicMock:
+    hass = MagicMock()
+    hass.config.path = MagicMock(return_value=str(tmp_path))
+    hass.async_add_executor_job = AsyncMock(side_effect=lambda fn: fn())
+    hass.services.async_call = AsyncMock()
+    hass.config_entries.async_entries.return_value = []
+    return hass
+
+
+def test_req_hom_136_export_writes_symptoms_csv(tmp_path):
+    """[REQ-HOM-136] Der Export schreibt ein Symptom-CSV mit Kopfzeile + Zeile."""
+    exporter_module = _load("exporter")
+    store = _fresh_store()
+    _run(store.set_person("e1", "Caro"))
+    _run(
+        store.add_symptom(
+            "e1",
+            "2026-12-05T08:00:00+01:00",
+            "headache",
+            7,
+            note="links",
+            src="panel",
+        )
+    )
+    hass = _symptom_export_hass(tmp_path)
+
+    result = _run(exporter_module.async_export_csv(hass, store, _call({"dataset": "symptoms"})))
+
+    assert result["dataset"] == "symptoms"
+    assert result["rows"] == 1
+    path = tmp_path / result["filename"]
+    content = path.read_text(encoding="utf-8-sig")
+    assert content.splitlines()[0].startswith("zeitstempel;person;symptom;intensitaet")
+    assert ";headache;7;links;" in content
+
+
+def test_req_hom_136_export_all_includes_symptoms_file(tmp_path):
+    """[REQ-HOM-136] `dataset=all` enthält die Symptom-Datei."""
+    exporter_module = _load("exporter")
+    store = _fresh_store()
+    _run(store.set_person("e1", "Caro"))
+    _run(store.add_symptom("e1", "2026-12-05T08:00:00+01:00", "nausea", 4))
+    hass = _symptom_export_hass(tmp_path)
+
+    result = _run(exporter_module.async_export_csv(hass, store, _call({"dataset": "all"})))
+
+    assert any("symptoms" in name for name in result["filenames"])
+    assert result["rows"] == 1
+
+
+def test_req_hom_136_backup_counts_and_options_include_symptoms():
+    """[REQ-HOM-136] Backup zählt Symptome und sichert die Symptom-Optionen."""
+    store = _fresh_store()
+    _run(store.set_person("e1", "Caro"))
+    _run(store.add_symptom("e1", "2026-12-05T08:00:00+01:00", "headache", 7))
+    symptom_id = store.entry("e1")["symptom_entries"][0]["id"]
+    _run(store.void_symptom("e1", symptom_id))
+
+    document = backup.build_backup_document(
+        store.raw_data(),
+        datetime(2026, 12, 5, 12, 0, 0),
+        symptom_options={
+            "e1": {
+                "symptom_custom": [{"name": "Tinnitus"}],
+                "symptom_active_hours": 24,
+                "symptom_hide_panel_disclaimer": True,
+            }
+        },
+    )
+
+    assert document["counts"]["e1"]["symptom_entries"] == {
+        "total": 1,
+        "active": 0,
+        "voided": 1,
+    }
+    assert document["symptom_options"]["e1"]["symptom_active_hours"] == 24
+    assert document["symptom_options"]["e1"]["symptom_custom"] == [{"name": "Tinnitus"}]

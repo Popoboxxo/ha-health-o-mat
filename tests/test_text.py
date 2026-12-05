@@ -218,3 +218,58 @@ def test_measurement_note_has_translation_key_and_no_name_literal():
     assert entity.has_entity_name is True
     assert "_attr_name" not in cls.__dict__
     assert "name" not in cls.__dict__
+
+
+# --- REQ-HOM-136: Symptom-Freitext ------------------------------------------
+
+
+def _symptom_text(options: dict | None = None):
+    entry = MagicMock()
+    entry.entry_id = "e1"
+    entry.options = options or {}
+    store = MagicMock()
+    store.add_symptom = AsyncMock()
+    entity = text_module.SymptomFreeTextEntity(MagicMock(), entry, store)
+    entity.hass = MagicMock()
+    entity.async_write_ha_state = MagicMock()
+    return entity, store
+
+
+def test_req_hom_136_symptom_freetext_books_parsed_entry():
+    """[REQ-HOM-136] Freitext parst und bucht Symptom + Intensität + Notiz."""
+    entity, store = _symptom_text()
+
+    _run(entity.async_set_value("Kopfschmerzen 7 links"))
+
+    store.add_symptom.assert_awaited_once()
+    args, kwargs = store.add_symptom.call_args
+    assert args[2] == "headache"
+    assert args[3] == 7
+    assert kwargs["note"] == "links"
+    assert kwargs["src"] == "freetext"
+    assert entity.native_value == ""
+    entity.async_write_ha_state.assert_called_once()
+
+
+def test_req_hom_136_symptom_freetext_error_writes_nothing():
+    """[REQ-HOM-136] Unbekanntes Symptom → Fehler, kein Schreibzugriff."""
+    import pytest
+    from homeassistant.exceptions import HomeAssistantError
+
+    entity, store = _symptom_text()
+
+    with pytest.raises(HomeAssistantError):
+        _run(entity.async_set_value("Kaffeetasse 3"))
+
+    store.add_symptom.assert_not_awaited()
+
+
+def test_req_hom_136_symptom_freetext_uses_custom_symptoms():
+    """[REQ-HOM-136] Eigene Symptome sind über den Freitext erreichbar."""
+    entity, store = _symptom_text(options={"symptom_custom": [{"name": "Tinnitus"}]})
+
+    _run(entity.async_set_value("Tinnitus 3"))
+
+    args, _kwargs = store.add_symptom.call_args
+    assert args[2] == "tinnitus"
+    assert args[3] == 3

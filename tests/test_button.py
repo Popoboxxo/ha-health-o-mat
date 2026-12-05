@@ -211,3 +211,60 @@ def test_save_reading_note_visible_in_history_json_and_csv(tmp_path, monkeypatch
         encoding="utf-8-sig"
     )
     assert "morgens" in csv_text
+
+
+# --- REQ-HOM-136: Symptom-Buttons -------------------------------------------
+
+
+def _symptom_button(entity_class, options: dict, inputs: dict | None = None):
+    coord = MagicMock()
+    entry = MagicMock()
+    entry.entry_id = _ENTRY_ID
+    entry.options = options
+    store = MagicMock()
+    store.inputs.return_value = inputs or {}
+    store.add_symptom = AsyncMock()
+    entity = entity_class(coord, entry, store)
+    entity.hass = MagicMock()
+    return entity, store
+
+
+def test_req_hom_136_symptom_log_button_writes_picker_and_draft_intensity():
+    """[REQ-HOM-136] „Melden" bucht Picker-Symptom mit Entwurfs-Intensität."""
+    entity, store = _symptom_button(
+        button_module.SymptomLogButton,
+        {},
+        inputs={"symptom_picker": "nausea", "symptom_intensity": 6},
+    )
+
+    asyncio.new_event_loop().run_until_complete(entity.async_press())
+
+    store.add_symptom.assert_awaited_once()
+    args, kwargs = store.add_symptom.call_args
+    assert args[2] == "nausea"
+    assert args[3] == 6
+    assert kwargs["src"] == "button"
+
+
+def test_req_hom_136_symptom_clear_button_writes_zero():
+    """[REQ-HOM-136] „Beendet" schreibt Intensität 0 für das gewählte Symptom."""
+    entity, store = _symptom_button(
+        button_module.SymptomClearButton, {}, inputs={"symptom_picker": "headache"}
+    )
+
+    asyncio.new_event_loop().run_until_complete(entity.async_press())
+
+    args, _kwargs = store.add_symptom.call_args
+    assert args[2] == "headache"
+    assert args[3] == 0
+
+
+def test_req_hom_136_symptom_log_button_uses_default_intensity():
+    """[REQ-HOM-136] Ohne Entwurf wird die Skalenmitte (5) gebucht."""
+    entity, store = _symptom_button(button_module.SymptomLogButton, {})
+
+    asyncio.new_event_loop().run_until_complete(entity.async_press())
+
+    args, _kwargs = store.add_symptom.call_args
+    assert args[2] == "headache"
+    assert args[3] == 5

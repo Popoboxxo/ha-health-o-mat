@@ -154,3 +154,56 @@ def test_m2a_all_wellbeing_voided_yields_no_current_option():
     assert attrs["reported_at"] is None
     assert attrs["score"] is None
     assert json.loads(attrs["history_json"]) == []
+
+
+# --- REQ-HOM-136: Symptom-Picker --------------------------------------------
+
+
+def _symptom_select(options: dict, inputs: dict | None = None):
+    coord = MagicMock()
+    entry = MagicMock()
+    entry.entry_id = _ENTRY_ID
+    entry.options = options
+    store = MagicMock()
+    store.inputs.return_value = inputs or {}
+    store.set_inputs = AsyncMock()
+    return select_module.SymptomPickerSelect(coord, entry, store), store
+
+
+def test_req_hom_136_symptom_picker_lists_catalog_keys():
+    """[REQ-HOM-136] Options = alle effektiven Symptome (Katalog + Custom)."""
+    entity, _store = _symptom_select({"symptom_custom": [{"name": "Tinnitus"}]})
+
+    assert "headache" in entity.options
+    assert "tinnitus" in entity.options
+    assert len(entity.options) == 17
+
+
+def test_req_hom_136_symptom_picker_defaults_to_first_catalog_entry():
+    """[REQ-HOM-136] Ohne gespeicherte Auswahl gilt das erste Symptom."""
+    entity, _store = _symptom_select({}, inputs={})
+
+    assert entity.current_option == "headache"
+
+
+def test_req_hom_136_symptom_picker_reads_and_writes_store_inputs():
+    """[REQ-HOM-136] Die Auswahl liegt in `store.inputs` (neustart-fest)."""
+    entity, store = _symptom_select({}, inputs={"symptom_picker": "nausea"})
+    entity.hass = MagicMock()
+    assert entity.current_option == "nausea"
+
+    asyncio.new_event_loop().run_until_complete(entity.async_select_option("pain"))
+
+    store.set_inputs.assert_awaited_once_with(_ENTRY_ID, "symptom_picker", "pain")
+
+
+def test_req_hom_136_symptom_picker_rejects_unknown_option():
+    """[REQ-HOM-136] Unbekanntes Symptom wird nicht übernommen."""
+    import pytest
+    from homeassistant.exceptions import HomeAssistantError
+
+    entity, store = _symptom_select({})
+
+    with pytest.raises(HomeAssistantError):
+        asyncio.new_event_loop().run_until_complete(entity.async_select_option("nope"))
+    store.set_inputs.assert_not_awaited()

@@ -160,3 +160,16 @@ class SymptomFreeTextEntity(HealthOMatEntity, TextEntity):
         # The entity's own state is not polled (CoordinatorEntity.should_poll
         # False), so push the cleared field explicitly (REQ-HOM-010 lesson).
         self.async_write_ha_state()
+
+    @property
+    def native_value(self) -> str:
+        return self._native_value
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {
+            "symptom_key": self._last_parsed.get("symptom_key"),
+            "intensity": self._last_parsed.get("intensity"),
+            "note": self._last_parsed.get("note"),
+            "last_input": self._last_parsed.get("input"),
+        }

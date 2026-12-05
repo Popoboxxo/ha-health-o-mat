@@ -2727,3 +2727,134 @@ def test_add_reading_preserves_other_inputs(mock_store_fixture):
     _async_test(store.add_reading("e1", "2026-11-02T08:00:00", 120, 80, 70, "morgens"))
 
     assert store.inputs("e1") == {"sys": 120, "dia": 80}
+
+
+# ============================================================================
+# Symptome (REQ-HOM-136): Schema v6, Ereignisliste, Void/Restore/Undo
+# ============================================================================
+
+
+def test_req_hom_136_migrate_v5_to_v6_adds_empty_symptom_entries():
+    """[REQ-HOM-136] v5 → v6 ergänzt die Symptom-Liste je Person."""
+    from custom_components.health_o_mat.store import migrate_store_data
+
+    data = {"schema": 5, "entries": {"e1": {"drinks": [], "lab_readings": []}}}
+    migrated = migrate_store_data(data)
+
+    assert migrated["entries"]["e1"]["symptom_entries"] == []
+    assert migrated["schema"] == 6
+
+
+def test_req_hom_136_migrate_v1_to_v6_chain_is_idempotent():
+    """[REQ-HOM-136] Die ganze Kette v1 → v6 läuft und ist wiederholbar."""
+    from custom_components.health_o_mat.store import migrate_store_data
+
+    data = {"entries": {"e1": {"drinks": [], "readings": []}}}
+    once = migrate_store_data(data)
+    twice = migrate_store_data(once)
+
+    assert once["schema"] == 6
+    assert twice["schema"] == 6
+    assert twice["entries"]["e1"]["symptom_entries"] == []
+    assert twice["entries"] == once["entries"]
+
+
+def test_req_hom_136_add_symptom_writes_v4_fields_and_audit(mock_store_fixture):
+    """[REQ-HOM-136] `add_symptom` schreibt id/created_at/void-Felder + Audit."""
+    store, _ = mock_store_fixture
+    _async_test(store.async_load())
+
+    _async_test(
+        store.add_symptom(
+            "e1",
+            "2026-12-05T08:00:00+01:00",
+            "headache",
+            7,
+            note="links",
+            src="panel",
+            created_ts_iso="2026-12-05T08:01:00+01:00",
+            actor="user-1",
+        )
+    )
+
+    event = store.entry("e1")["symptom_entries"][0]
+    assert event["symptom_key"] == "headache"
+    assert event["intensity"] == 7
+    assert event["note"] == "links"
+    assert event["src"] == "panel"
+    assert event["created_at"] == "2026-12-05T08:01:00+01:00"
+    assert event["voided_at"] is None
+    assert event["voided_by"] is None
+    assert event["void_reason"] is None
+    assert event["id"]
+
+    audit = store.entry("e1")["audit_log"]
+    assert audit[-1]["action"] == "symptom_added"
+    assert audit[-1]["kind"] == "symptoms"
+    assert audit[-1]["target_id"] == event["id"]
+    assert audit[-1]["details"] == {"symptom_key": "headache", "intensity": 7}
+
+
+def test_req_hom_136_void_restore_and_remove_last_symptom(mock_store_fixture):
+    """[REQ-HOM-136] Void/Restore/Undo markieren nur, sie löschen nicht."""
+    store, _ = mock_store_fixture
+    _async_test(store.async_load())
+    _async_test(store.add_symptom("e1", "2026-12-05T08:00:00+01:00", "headache", 7))
+    event_id = store.entry("e1")["symptom_entries"][0]["id"]
+
+    assert _async_test(store.void_symptom("e1", event_id, reason="Tippfehler")) is True
+    assert store.active_symptom_entries("e1") == []
+    assert store.entry("e1")["symptom_entries"][0]["void_reason"] == "Tippfehler"
+    assert store.entry("e1")["symptom_entries"][0]["voided_at"] is not None
+
+    assert _async_test(store.restore_symptom("e1", event_id)) is True
+    assert len(store.active_symptom_entries("e1")) == 1
+
+    assert _async_test(store.remove_last_symptom("e1")) is True
+    assert store.active_symptom_entries("e1") == []
+    assert _async_test(store.remove_last_symptom("e1")) is False
+
+
+def test_req_hom_136_active_symptom_entries_are_chronological(mock_store_fixture):
+    """[REQ-HOM-136] Sortierung nach `ts`, nicht nach Erfassungsreihenfolge."""
+    store, _ = mock_store_fixture
+    _async_test(store.async_load())
+    # Rückdatiert erfasst: zuerst der spätere, dann der frühere Zeitpunkt.
+    _async_test(store.add_symptom("e1", "2026-12-05T12:00:00+01:00", "pain", 4))
+    _async_test(store.add_symptom("e1", "2026-12-05T08:00:00+01:00", "headache", 6))
+
+    active = store.active_symptom_entries("e1")
+
+    assert [item["symptom_key"] for item in active] == ["headache", "pain"]
+    assert store.last_active_symptom("e1")["symptom_key"] == "pain"
+
+
+def test_req_hom_136_active_entry_filters_voided_symptoms(mock_store_fixture):
+    """[REQ-HOM-136] Die aktive Sicht enthält keine gelöschten Symptome."""
+    store, _ = mock_store_fixture
+    _async_test(store.async_load())
+    _async_test(store.add_symptom("e1", "2026-12-05T08:00:00+01:00", "headache", 7))
+    _async_test(store.add_symptom("e1", "2026-12-05T09:00:00+01:00", "nausea", 5))
+    second = store.entry("e1")["symptom_entries"][1]["id"]
+    _async_test(store.void_symptom("e1", second))
+
+    view = store.active_entry("e1")
+
+    assert [item["symptom_key"] for item in view["symptom_entries"]] == ["headache"]
+
+
+def test_req_hom_136_retention_moves_symptoms_to_archive(mock_store_fixture):
+    """[REQ-HOM-136] Gemeinsame Retention verschiebt Symptome ins Archiv."""
+    store, _ = mock_store_fixture
+    _async_test(store.async_load())
+    _async_test(store.add_symptom("e1", "2026-12-05T08:00:00+01:00", "headache", 7))
+    old = store.entry("e1")["symptom_entries"][0]
+
+    _async_test(store.apply_retention("e1", [], [], []))
+    assert store.entry("e1")["symptom_entries"] == []
+    assert store.entry("e1")["archived_counts"]["symptom_entries"] == 1
+
+    archive = store_module.HealthOMatStore(MagicMock())
+    _async_test(archive.async_load())
+    _async_test(archive.append_archive("e1", [], [], [old]))
+    assert archive.entry("e1")["symptom_entries"][0]["symptom_key"] == "headache"

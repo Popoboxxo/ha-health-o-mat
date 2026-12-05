@@ -1226,7 +1226,16 @@
     "ui_admin_symptom_active_hours": "Symptom considered active for (hours)",
     "ui_admin_symptom_active_hours_hint": "A symptom without a new entry automatically stops being active after this time (1-72 hours). The explicit 'ended' entry always ends it immediately.",
     "ui_admin_symptom_custom": "Custom symptoms",
-    "ui_admin_symptom_custom_hint": "Name and optional icon of your own symptoms."
+    "ui_admin_symptom_custom_hint": "Name and optional icon of your own symptoms.",
+    "ui_common_kind_symptoms": "Symptoms",
+    "ui_common_add": "Add",
+    "ui_editor_symptoms": "Symptoms (load, trend, active)",
+    "ui_editor_symptom_input": "Log symptom",
+    "ui_panel_val_symptom": "Please enter a whole number between 0 and {max}.",
+    "ui_panel_val_symptom_hours": "Symptom activity window: a whole number between {min} and {max} hours.",
+    "ui_admin_symptom_custom_empty": "No custom symptoms yet.",
+    "ui_admin_symptom_custom_icon": "Icon",
+    "ui_admin_symptom_hide_disclaimer": "Hide the medical note in the symptom tab"
   },
   "exceptions": {
     "no_person_configured": {

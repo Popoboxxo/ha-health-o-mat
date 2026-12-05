@@ -1695,3 +1695,134 @@ def test_req_hom_134_restore_ignores_lab_default_units(tmp_path, monkeypatch):
     hass.config_entries.async_update_entry.assert_not_called()
     listener.assert_not_called()
     assert target_entry.options["lab_default_units"] == {"creatinine": "µmol/L"}
+
+
+# --- REQ-HOM-136: Symptome im Restore ---------------------------------------
+
+
+def _symptom(ts: str, key: str = "headache", intensity: int = 7, **extra) -> dict:
+    record = {
+        "id": f"s-{ts}-{key}",
+        "ts": ts,
+        "symptom_key": key,
+        "intensity": intensity,
+        "note": None,
+        "src": "panel",
+        "created_at": ts,
+        "voided_at": None,
+        "voided_by": None,
+        "void_reason": None,
+    }
+    record.update(extra)
+    return record
+
+
+def test_req_hom_136_restore_plan_accepts_symptoms_dataset():
+    """[REQ-HOM-136] `symptoms` ist ein vollwertiger Restore-Datensatz."""
+    assert "symptoms" in restore.DATASETS
+    assert restore.DATASET_LIST["symptoms"] == "symptom_entries"
+
+    document = {
+        "format": backup_module.BACKUP_FORMAT,
+        "version": backup_module.BACKUP_VERSION,
+        "schema": 6,
+        "persons": {"e1": "Caro"},
+        "entries": {
+            "e1": {"person": "Caro", "symptom_entries": [_symptom("2026-12-05T08:00:00Z")]}
+        },
+    }
+
+    plan = restore.plan_restore(
+        document,
+        {"e1": {"person": "Caro"}},
+        mode="merge",
+        datasets=["symptoms"],
+        person_map={"e1": "e1"},
+        current_symptom_custom={},
+    )
+
+    assert plan.errors == []
+    assert plan.counts["e1"]["symptoms"]["added"] == 1
+    assert plan.target_entries["e1"]["symptom_entries"][0]["symptom_key"] == "headache"
+
+
+def test_req_hom_136_restore_merges_custom_symptoms_from_backup():
+    """[REQ-HOM-136] Eigene Symptome werden beim Restore mitgebracht (Merge)."""
+    document = {
+        "format": backup_module.BACKUP_FORMAT,
+        "version": backup_module.BACKUP_VERSION,
+        "schema": 6,
+        "persons": {"e1": "Caro"},
+        "entries": {
+            "e1": {
+                "person": "Caro",
+                "symptom_entries": [_symptom("2026-12-05T08:00:00Z", "tinnitus")],
+            }
+        },
+        "symptom_options": {"e1": {"symptom_custom": [{"name": "Tinnitus"}]}},
+    }
+
+    plan = restore.plan_restore(
+        document,
+        {"e1": {"person": "Caro"}},
+        mode="merge",
+        datasets=["symptoms"],
+        person_map={"e1": "e1"},
+        symptom_options=document["symptom_options"],
+        current_symptom_custom={},
+    )
+
+    assert plan.errors == []
+    assert [item["key"] for item in plan.symptom_custom_by_target["e1"]] == ["tinnitus"]
+
+
+def test_req_hom_136_restore_dedupes_identical_symptoms():
+    """[REQ-HOM-136] Derselbe Eintrag wird beim Merge nicht dupliziert."""
+    existing = {"e1": {"person": "Caro", "symptom_entries": [_symptom("2026-12-05T08:00:00Z")]}}
+    document = {
+        "format": backup_module.BACKUP_FORMAT,
+        "version": backup_module.BACKUP_VERSION,
+        "schema": 6,
+        "persons": {"e1": "Caro"},
+        "entries": {
+            "e1": {"person": "Caro", "symptom_entries": [_symptom("2026-12-05T08:00:00Z")]}
+        },
+    }
+
+    plan = restore.plan_restore(
+        document, existing, mode="merge", datasets=["symptoms"], current_symptom_custom={}
+    )
+
+    assert plan.counts["e1"]["symptoms"]["skipped"] == 1
+    assert len(plan.target_entries["e1"]["symptom_entries"]) == 1
+
+
+def test_req_hom_136_restore_replace_clears_symptom_scope():
+    """[REQ-HOM-136] Replace ersetzt die Symptome im Zeitfenster."""
+    existing = {
+        "e1": {
+            "person": "Caro",
+            "symptom_entries": [_symptom("2026-12-04T08:00:00Z", "pain", 5)],
+        }
+    }
+    document = {
+        "format": backup_module.BACKUP_FORMAT,
+        "version": backup_module.BACKUP_VERSION,
+        "schema": 6,
+        "persons": {"e1": "Caro"},
+        "entries": {
+            "e1": {"person": "Caro", "symptom_entries": [_symptom("2026-12-05T08:00:00Z")]}
+        },
+    }
+
+    plan = restore.plan_restore(
+        document,
+        existing,
+        mode="replace",
+        datasets=["symptoms"],
+        from_ts="2026-12-05T00:00:00Z",
+        current_symptom_custom={},
+    )
+
+    kept = plan.target_entries["e1"]["symptom_entries"]
+    assert [item["symptom_key"] for item in kept] == ["pain", "headache"]

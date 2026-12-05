@@ -16,7 +16,7 @@ from typing import Any
 from .const import SYMPTOM_DEFAULT_INTENSITY, SYMPTOM_INTENSITY_MAX, SYMPTOM_NOTE_MAX_LEN
 from .logic import effective_symptoms, match_symptom_candidates
 
-_NUMBER_TOKEN_RE = re.compile(r"(?<!\S)(\d+(?:[.,]\d+)?)(?!\S)")
+_NUMBER_TOKEN_RE = re.compile(r"(?<!\S)(-?\d+(?:[.,]\d+)?)(?!\S)")
 _WHITESPACE_RE = re.compile(r"\s+")
 
 
@@ -97,7 +97,7 @@ def parse_symptom(
             parsed = float(token)
         except ValueError:
             return SymptomParse(ok=False, error="invalid_intensity")
-        if parsed != int(parsed) or not 0 <= int(parsed) <= SYMPTOM_INTENSITY_MAX:
+        if parsed < 0 or parsed != int(parsed) or int(parsed) > SYMPTOM_INTENSITY_MAX:
             return SymptomParse(ok=False, error="invalid_intensity")
         intensity = int(parsed)
         before = _clean(raw[: match.start()])

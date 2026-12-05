@@ -21,6 +21,11 @@ Entities verfügbar und jederzeit als Excel-taugliche CSV exportierbar.
   `cola`, `Ingwertee 400` — alles funktioniert
 - 🩺 **Blutdruck**: Eingabefelder (sys/dia/puls) + Speichern-Button, Verlaufs-Sensoren,
   7-Tage-Mittelwert, konfigurierbare Warnschwelle (Default 140/90)
+- 🤒 **Symptome**: Punkt-Ereignisse mit Intensität 0–10, Katalog (16) + eigene
+  Symptome, Gesamtleiste (Tagesbelastung, 7-Tage-Trend, aktive Symptome),
+  Häufigkeit je Symptom, automatisches Auslaufen (konfigurierbar) — und
+  HA-Langzeitstatistik für Korrelationen mit Trinken, Koffein, Blutdruck und
+  Wohlbefinden
 - 🧪 **Laborwerte**: 41 Marker in 10 Kategorien (Leber, Niere, Elektrolyte,
   Lipide, Schilddrüse, Blutbild, Entzündung, Verdauung, Medikamentenspiegel,
   Stoffwechsel) mit Referenzbereichen, Einheiten-Umrechnung und je Person
@@ -201,10 +206,19 @@ viele Sprachen (u. a. Deutsch) Entity-IDs in der Systemsprache erzeugt
 | binary_sensor | `daily_goal_reached` / `blood_pressure_warning` | Tagesziel erreicht, Blutdruck-Warnung | Status |
 | sensor | Katalog: `creatinine`, `crp` … (englischer Markername) · eigene Marker: `lab_<key>` (z. B. `lab_vitamin_d`) | Laborwert (z. B. Kreatinin / Creatinine, CRP) | zeitlich neuester aktiver Wert in kanonischer Einheit (+ `ts`, `category`, `ref_min`, `ref_max`, `in_range`) |
 | binary_sensor | `binary_lab_warning_<category>` (z. B. `binary_lab_warning_liver`) | Laborwert-Warnung (z. B. Leber / Liver) | `on`, wenn ≥ 1 aktiver Marker der Kategorie außerhalb des Referenzbereichs liegt |
+| sensor | `symptoms_today_load` | Symptom-Belastung heute / Symptom load today | Summe der Intensitäten im Tracking-Tag (+ `episodes`, `max_intensity`, `by_symptom`) |
+| sensor | `symptoms_active` | Aktive Symptome / Active symptoms | Anzahl gerade aktiver Symptome (+ `active`-Liste inkl. `expires_at`, `active_window_hours`) |
+| sensor | `symptoms_trend` | Symptom-Trend / Symptom trend | ± % der 7-Tage-Ø-Belastung vs. Vorwoche (Mindestdaten-Schutz) |
+| sensor | `symptoms_frequency` | Symptom-Häufigkeit / Symptom frequency | Episoden der letzten 30 Tage (+ `by_symptom`, `days_affected`) |
+| sensor | `symptom_last` | Letztes Symptom / Last symptom | Symptom-Key des jüngsten Eintrags (+ `intensity`, `at`, `symptom_label`) |
 | button | `quick_drink_1` … `quick_drink_4` (Label aus der Konfiguration), `book_custom_amount`, `undo_last_drink`, `save_measurement` | Buchen/Void/Speichern | Alltagseingabe |
+| button | `symptom_log`, `symptom_clear` | Symptom melden / Symptom beendet | meldet das gewählte Symptom bzw. beendet es (Intensität 0) |
 | button | `report_very_bad` … `report_excellent` | Melden: … / Report: … | Wohlbefinden (zehn Stufen) |
 | select | `wellbeing` | Wohlbefinden / Wellbeing | Optionen werden ebenfalls übersetzt |
+| select | `symptom_picker` | Symptom / Symptom | Katalog + eigene Symptome; Auswahl ist neustart-fest |
+| number | `symptom_intensity` | Symptom-Intensität / Symptom intensity | Entwurf 0–10 für die Schnell-Eingabe (schreibt erst über die Buttons) |
 | text | `log_drink_free_text` | Getränk buchen (Freitext) | „Kaffee 300ml" → Enter = buchen |
+| text | `symptom_freetext` | Symptom buchen (Freitext) / Log symptom (free text) | „Kopfschmerzen 7" → Enter = buchen |
 | text | `measurement_note` | Mess-Notiz / Measurement note | Notiz zur **nächsten** Blutdruckmessung (`unique_id` `text_measurement_note`) — wird beim Speichern übernommen und danach geleert |
 | number | `daily_goal`, `custom_drink_amount`, `systolic/diastolic_warning_threshold`, `new_reading_*`, `wellbeing_input` | Tagesziel (mL), Eigenmenge (mL), Warnschwellen, BP-Eingabe, Wohlbefinden-Zahl | Runtime-Einstellungen und Scores |
 
@@ -530,6 +544,81 @@ Runtime-Speicher) — das sind Datenfelder, keine Einheiten.
   Die Recorder-Langzeitstatistik wird bei Korrekturen **nicht rückwirkend**
   angepasst (dokumentierte Grenze); die Integration schreibt bei Änderungen
   keine alten Statistikwerte um.
+
+## Symptome
+
+Symptome werden als **Punkt-Ereignisse** erfasst: Zeitpunkt, Intensität **0–10**
+und optional eine Notiz. Keine Start/Ende-Schätzung, keine Lücken.
+
+### Gesamtleiste
+
+| Kennzahl | Bedeutung |
+|---|---|
+| **Belastung heute** | Summe der Intensitäten im laufenden Tracking-Tag (respektiert `daily_reset_hour`) |
+| **Episoden** | Einträge mit Intensität > 0 — ein „beendet"-Eintrag zählt nicht |
+| **7-Tage-Trend** | Ø-Belastung der letzten 7 Tage gegen die 7 davor; ohne mindestens drei belastete Vergleichstage `unknown` |
+| **Aktive Symptome** | je Symptom der letzte Eintrag, sofern aktiv |
+| **Häufigkeit** | Episoden und betroffene Kalendertage je Symptom (30 Tage) |
+
+„Belastungspunkte" sind eine Summe von Intensitäten — **kein medizinischer
+Score**. Vergleiche sind nur innerhalb derselben Person sinnvoll.
+
+### Ein Symptom beenden — beides zugleich
+
+| Fall | Wirkung |
+|---|---|
+| Eintrag mit Intensität > 0 | Symptom ist ab `ts` aktiv |
+| Eintrag mit Intensität **0** | beendet **sofort** (explizit) |
+| kein neuer Eintrag für `symptom_active_hours` | gilt **automatisch** als beendet |
+
+Das automatische Auslaufen ist eine **reine Leseregel**: es wird nichts in den
+Store geschrieben, die Historie bleibt unverändert, und die UI zeigt „aktiv bis
+…". Das Fenster ist pro Person einstellbar (Default **12 h**, Bereich **1–72 h**)
+— in der Admin-Maske oder im Options-Flow, ohne Reload.
+
+### Erfassung
+
+- **Panel-Tab „Symptome"** — Picker, Intensität, Notiz, rückdatierbarer Zeitpunkt.
+- **Karte** — `show_symptoms` (Gesamtleiste) und `show_symptom_input`
+  (Schnell-Eingabe), beide Default `true`; `symptoms: [headache, nausea]`
+  begrenzt den Katalog.
+- **Service** `health_o_mat.add_symptom` (`person`, `symptom`, `intensity`,
+  `note`, `ts`) und `health_o_mat.remove_last_symptom`.
+- **Freitext** — `"Kopfschmerzen 7"`, `"Übelkeit 4 nach dem Essen"`,
+  `"Schwindel"` (Default 5), `"kopfschmerz 0"` (beendet).
+- **Entities** — Select, Number, zwei Buttons und ein Textfeld (siehe Tabelle
+  oben).
+
+### Katalog und eigene Symptome
+
+Der Katalog enthält 16 Symptome (Kopfschmerz, Übelkeit, Schwindel, Erschöpfung,
+Schmerz, Krämpfe, Herzstolpern, Atemnot, Fieber, Halsschmerzen, Husten,
+Hautausschlag, Juckreiz, Schlafstörung, Unruhe, Stimmungstief). Eigene Symptome
+lassen sich pro Person anlegen; sie bekommen stabile Slugs mit
+Kollisions-Suffix (`_2`, `_3`) und können einen Katalog-Key nie überschreiben.
+Eigene Symptom-Namen sind Nutzertext und werden nicht übersetzt.
+
+### Korrelation mit anderen Themen
+
+Die Aggregate sind `measurement`-Sensoren und laufen damit in die
+**HA-Langzeitstatistik**:
+
+| Frage | Vergleich |
+|---|---|
+| Trinken ↔ Symptome | `sensor.…_drinks_today` vs. `sensor.…_symptoms_today_load` |
+| Koffein ↔ Symptome | `sensor.…_caffeine_today` vs. `sensor.…_symptoms_today_load` |
+| Blutdruck ↔ Symptome | `sensor.…_blood_pressure_systolic` vs. `sensor.…_symptoms_active` |
+| Wohlbefinden ↔ Symptome | `sensor.…_wellbeing_score` vs. `sensor.…_symptoms_today_load` |
+
+Ein fertiges Beispiel liegt unter `examples/dashboard-symptoms.yaml`
+(`history-graph` für Tagesvergleiche, `statistics-graph` für Wochenmittel).
+Für Excel/R/pandas exportiert `export_csv` das Dataset `symptoms`.
+Aussagekräftig sind Korrelationen erst über mehrere Wochen — ein einzelner Tag
+ist Rauschen.
+
+> ⚠️ **Keine medizinische Beratung.** Symptome werden gezählt und gewichtet,
+> nicht interpretiert. Der Hinweis steht im Symptom-Tab und lässt sich in der
+> Admin-Maske abschalten.
 
 ## Laborwerte (Blutwerte)
 

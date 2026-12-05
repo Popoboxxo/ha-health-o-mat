@@ -10,7 +10,7 @@ import json
 import os
 import sys
 import types
-from datetime import datetime
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -1376,3 +1376,111 @@ def test_req_hom_130_catalog_lab_suggested_object_id_falls_back_to_base(monkeypa
     )
 
     assert sensor.suggested_object_id == sentinel
+
+
+# --- REQ-HOM-136: Symptom-Sensoren ------------------------------------------
+
+_SYMPTOM_NOW = datetime(2026, 12, 5, 12, 0, tzinfo=UTC)
+
+
+def _symptom_entries() -> dict:
+    return {
+        "e1": {
+            "person": "Caro",
+            "drinks": [],
+            "readings": [],
+            "wellbeing_entries": [],
+            "lab_readings": [],
+            "symptom_entries": [
+                {"ts": "2026-12-05T08:00:00+00:00", "symptom_key": "headache", "intensity": 7},
+                {"ts": "2026-12-05T09:00:00+00:00", "symptom_key": "nausea", "intensity": 3},
+                {"ts": "2026-12-03T09:00:00+00:00", "symptom_key": "pain", "intensity": 5},
+                {"ts": "2026-12-04T09:00:00+00:00", "symptom_key": "pain", "intensity": 4},
+            ],
+        }
+    }
+
+
+def _symptom_sensor(options: dict, entity_class, *args):
+    data = _symptom_entries()
+    store = _fake_store(data)
+    entry = MagicMock()
+    entry.entry_id = "e1"
+    entry.options = options
+    return entity_class(MagicMock(), entry, store, *args)
+
+
+def test_req_hom_136_symptom_load_sensor_exposes_load_and_breakdown(monkeypatch):
+    """[REQ-HOM-136] Tagesbelastung + Episoden + Aufschlüsselung je Symptom."""
+    monkeypatch.setattr(sensor_module.dt_util, "now", lambda: _SYMPTOM_NOW)
+
+    entity = _symptom_sensor({}, sensor_module.SymptomsTodayLoadSensor)
+
+    assert entity.native_value == 10
+    assert entity.extra_state_attributes["episodes"] == 2
+    assert entity.extra_state_attributes["max_intensity"] == 7
+    assert entity.extra_state_attributes["by_symptom"] == {"headache": 7, "nausea": 3}
+
+
+def test_req_hom_136_symptom_active_sensor_lists_active_symptoms(monkeypatch):
+    """[REQ-HOM-136] Aktive Symptome + effektives Aktivitätsfenster."""
+    monkeypatch.setattr(sensor_module.dt_util, "now", lambda: _SYMPTOM_NOW)
+
+    entity = _symptom_sensor({"symptom_active_hours": 6}, sensor_module.SymptomsActiveSensor)
+
+    assert entity.native_value == 2
+    attributes = entity.extra_state_attributes
+    assert attributes["active_window_hours"] == 6
+    assert [item["key"] for item in attributes["active"]] == ["headache", "nausea"]
+    assert attributes["active"][0]["label"] == "Kopfschmerz"
+
+
+def test_req_hom_136_symptom_trend_sensor_is_unknown_without_data(monkeypatch):
+    """[REQ-HOM-136] Ohne Vergleichsdaten liefert der Trend `None` (unknown)."""
+    monkeypatch.setattr(sensor_module.dt_util, "now", lambda: _SYMPTOM_NOW)
+    store = _fake_store({"e1": {"symptom_entries": []}})
+    entry = MagicMock()
+    entry.entry_id = "e1"
+    entry.options = {}
+
+    entity = sensor_module.SymptomsTrendSensor(MagicMock(), entry, store)
+
+    assert entity.native_value is None
+    assert entity.extra_state_attributes == {}
+
+
+def test_req_hom_136_symptom_frequency_sensor_counts_episodes(monkeypatch):
+    """[REQ-HOM-136] Häufigkeit = Summe der Episoden im 30-Tage-Fenster."""
+    monkeypatch.setattr(sensor_module.dt_util, "now", lambda: _SYMPTOM_NOW)
+
+    entity = _symptom_sensor({}, sensor_module.SymptomsFrequencySensor)
+
+    assert entity.native_value == 4
+    attributes = entity.extra_state_attributes
+    assert attributes["window_days"] == 30
+    assert attributes["by_symptom"]["pain"] == {"episodes": 2, "days": 2}
+
+
+def test_req_hom_136_symptom_last_sensor_returns_latest_key_and_label(monkeypatch):
+    """[REQ-HOM-136] `sensor_symptom_last`: jüngster Eintrag als String."""
+    monkeypatch.setattr(sensor_module.dt_util, "now", lambda: _SYMPTOM_NOW)
+
+    entity = _symptom_sensor({}, sensor_module.SymptomLastSensor)
+
+    assert entity.native_value == "nausea"
+    assert entity.extra_state_attributes["intensity"] == 3
+    assert entity.extra_state_attributes["symptom_label"] == "Übelkeit"
+
+
+def test_req_hom_136_symptom_last_sensor_is_empty_without_entries(monkeypatch):
+    """[REQ-HOM-136] Ohne Einträge liefert der Sensor `None` + leere Attribute."""
+    monkeypatch.setattr(sensor_module.dt_util, "now", lambda: _SYMPTOM_NOW)
+    store = _fake_store({"e1": {"symptom_entries": []}})
+    entry = MagicMock()
+    entry.entry_id = "e1"
+    entry.options = {}
+
+    entity = sensor_module.SymptomLastSensor(MagicMock(), entry, store)
+
+    assert entity.native_value is None
+    assert entity.extra_state_attributes == {}
