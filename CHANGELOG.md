@@ -5,6 +5,20 @@ All notable changes to HA Health-O-Mat are documented here. The format follows
 [Semantic Versioning](https://semver.org/). Older releases are available on the
 [GitHub releases page](https://github.com/Popoboxxo/ha-health-o-mat/releases).
 
+## [0.24.1] — 2026-12-05
+
+### Fixed
+
+- **Symptom frequency counted the same day twice** when entries were stored with
+  different timezone offsets. The affected-days counter grouped by
+  `timestamp.date()`, i.e. the offset the entry was *written* with, so
+  `23:30Z` and `00:30+01:00` (both 00:30 local) counted as two days. Grouping
+  now uses the reader's local calendar day.
+- **A future-dated symptom counted as "active" before it happened.** The write
+  paths reject timestamps more than 5 minutes in the future, but an imported or
+  restored backup bypasses them; a negative `now - ts` passed the expiry check.
+  The read rule now applies the same tolerance.
+
 ## [0.24.0] — 2026-12-05
 
 ### Added

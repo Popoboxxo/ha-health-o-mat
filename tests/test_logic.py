@@ -2923,3 +2923,49 @@ def test_req_hom_136_symptom_trend_rejects_non_positive_days():
 
     assert logic.symptom_trend(entries, now, days=0) is None
     assert logic.symptom_trend(entries, now, days=-3) is None
+
+
+def test_req_hom_136_symptom_frequency_groups_days_in_reader_timezone():
+    """[REQ-HOM-136] Betroffene Tage zählen nach der LOKALEN Kalenderzeit.
+
+    Regression: die Gruppierung nutzte `ts.date()`, also die Zeitzone, mit der
+    der Eintrag GESCHRIEBEN wurde. Derselbe lokale Tag wurde dadurch doppelt
+    gezählt, sobald ein Eintrag als "…Z" und ein anderer als "…+01:00"
+    gespeichert war (23:30Z und 00:30+01:00 sind beide 00:30 lokal).
+    """
+    now = datetime(2026, 12, 5, 12, 0, tzinfo=_BERLIN)
+    entries = [
+        {"ts": "2026-12-04T23:30:00Z", "symptom_key": "pain", "intensity": 5},
+        {"ts": "2026-12-05T00:30:00+01:00", "symptom_key": "pain", "intensity": 6},
+    ]
+
+    frequency = logic.symptom_frequency(entries, now, days=30)
+
+    assert frequency["pain"]["episodes"] == 2
+    assert frequency["pain"]["days"] == 1, "derselbe lokale Tag darf nur einmal zählen"
+
+
+def test_req_hom_136_symptom_active_ignores_future_timestamps():
+    """[REQ-HOM-136] Ein Zukunfts-Zeitstempel gilt nicht als "aktiv seit".
+
+    Die Schreibpfade weisen >5 min Zukunft ab (ENTRY_TS_FUTURE_TOLERANCE), ein
+    importiertes/wiederhergestelltes Backup umgeht sie aber. Ohne Guard wäre
+    `now - ts` negativ, der Auslauf-Test bestünde und das Symptom zählte als
+    aktiv, BEVOR es eingetragen wurde.
+    """
+    now = datetime(2026, 12, 5, 12, 0, tzinfo=_BERLIN)
+    entries = [
+        {"ts": "2026-12-06T00:00:00+01:00", "symptom_key": "pain", "intensity": 5},
+    ]
+
+    assert logic.symptom_active(entries, now) == []
+
+
+def test_req_hom_136_symptom_active_tolerates_small_clock_drift():
+    """[REQ-HOM-136] Die Schreib-Toleranz (5 min) gilt auch hier."""
+    now = datetime(2026, 12, 5, 12, 0, tzinfo=_BERLIN)
+    entries = [
+        {"ts": (now + timedelta(minutes=2)).isoformat(), "symptom_key": "pain", "intensity": 5},
+    ]
+
+    assert [item["key"] for item in logic.symptom_active(entries, now)] == ["pain"]
