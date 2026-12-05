@@ -56,6 +56,59 @@ add_blood_pressure:
         Offset). Leer = jetzt. Höchstens 5 Minuten in der Zukunft, nicht vor 1900.
       example: "2026-10-24T18:30:00+02:00"
 
+add_symptom:
+  name: Symptom erfassen
+  description: >-
+    Speichert ein Symptom-Ereignis mit Zeitpunkt, Intensität (0–10) und
+    optionaler Notiz. Intensität 0 beendet das Symptom explizit und zählt
+    weder als Episode noch in die Tagesbelastung.
+  fields:
+    person:
+      name: Person
+      description: Name der Person (leer = einzige konfigurierte Person).
+      example: "Caro"
+    symptom:
+      name: Symptom
+      description: >-
+        Katalog-Key, eigener Symptom-Name oder Alias (z. B. „Kopfschmerz",
+        „Übelkeit", „headache"). Unbekannte Symptome werden abgewiesen.
+      example: "Kopfschmerz"
+    intensity:
+      name: Intensität
+      description: Ausprägung von 0 (nicht mehr vorhanden) bis 10 (sehr stark).
+      example: 7
+      selector:
+        number:
+          min: 0
+          max: 10
+          step: 1
+          mode: box
+    note:
+      name: Notiz
+      description: Freitext-Notiz zum Ereignis (optional, max. 255 Zeichen).
+      example: "pulsierend links"
+    source:
+      name: Quelle
+      description: Freier Herkunfts-Tag (optional).
+      example: "automation"
+    ts:
+      name: Zeitpunkt
+      description: >-
+        Zeitpunkt der Erfassung als ISO 8601 (z. B. 2026-12-05T08:12 oder mit
+        Offset). Leer = jetzt. Höchstens 5 Minuten in der Zukunft, nicht vor 1900.
+      example: "2026-12-05T08:12:00+01:00"
+
+remove_last_symptom:
+  name: Letztes Symptom löschen
+  description: >-
+    Entfernt das zuletzt erfasste aktive Symptom-Ereignis (Undo). Der Eintrag
+    wird als gelöscht markiert und bleibt im Verlauf wiederherstellbar.
+  fields:
+    person:
+      name: Person
+      description: Name der Person (leer = einzige konfigurierte Person).
+      example: "Caro"
+
 set_wellbeing:
   name: Wohlbefinden melden
   description: Meldet das aktuelle Wohlbefinden einer Person per Schlüssel oder Zahl (1–10).
@@ -96,8 +149,8 @@ remove_last_entry:
     kind:
       name: Art
       description: >-
-        Welche Buchung entfernt wird — Getränk (Standard), Blutdruckmessung
-        oder Wohlbefinden-Meldung.
+        Welche Buchung entfernt wird — Getränk (Standard), Blutdruckmessung,
+        Wohlbefinden-Meldung oder Symptom-Eintrag.
       example: "drinks"
       selector:
         select:
@@ -108,6 +161,8 @@ remove_last_entry:
               value: "blood_pressure"
             - label: Wohlbefinden-Meldung
               value: "wellbeing"
+            - label: Symptom
+              value: "symptoms"
 
 void_entry:
   name: Eintrag löschen
@@ -132,6 +187,8 @@ void_entry:
               value: "blood_pressure"
             - label: Wohlbefinden-Meldung
               value: "wellbeing"
+            - label: Symptom
+              value: "symptoms"
             - label: Laborwert
               value: "lab_values"
     id:
@@ -160,6 +217,8 @@ restore_entry:
               value: "blood_pressure"
             - label: Wohlbefinden-Meldung
               value: "wellbeing"
+            - label: Symptom
+              value: "symptoms"
             - label: Laborwert
               value: "lab_values"
     id:
@@ -191,6 +250,8 @@ export_csv:
               value: "drinks"
             - label: Blutdruck
               value: "blood_pressure"
+            - label: Symptome
+              value: "symptoms"
             - label: Laborwerte
               value: "lab_values"
 
@@ -229,6 +290,8 @@ import_csv:
               value: "drinks"
             - label: Blutdruck
               value: "blood_pressure"
+            - label: Symptome
+              value: "symptoms"
             - label: Laborwerte
               value: "lab_values"
 
@@ -288,6 +351,8 @@ restore_backup:
               value: "blood_pressure"
             - label: Wohlbefinden
               value: "wellbeing"
+            - label: Symptome
+              value: "symptoms"
             - label: Laborwerte
               value: "lab_values"
     from:

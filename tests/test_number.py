@@ -228,6 +228,8 @@ _BP_NUMBER_KEYS = {
     "number_input_pulse",
 }
 _WELLBEING_NUMBER_KEYS = {"number_wellbeing_input"}
+# REQ-HOM-136: Intensitäts-Entwurf der Symptom-Schnell-Eingabe.
+_SYMPTOM_NUMBER_KEYS = {"number_symptom_intensity"}
 
 
 def _number_setup(options: dict) -> set[str]:
@@ -260,26 +262,28 @@ def _ids(keys: set[str]) -> set[str]:
 def test_number_setup_old_entry_without_options_has_all_areas():
     """[REQ-HOM-009] Alt-Entry ohne areas-Option = alle Bereiche aktiv."""
     keys = _number_setup({})
-    assert keys == _ids(_DRINK_NUMBER_KEYS | _BP_NUMBER_KEYS | _WELLBEING_NUMBER_KEYS)
+    assert keys == _ids(
+        _DRINK_NUMBER_KEYS | _BP_NUMBER_KEYS | _WELLBEING_NUMBER_KEYS | _SYMPTOM_NUMBER_KEYS
+    )
 
 
 def test_number_setup_drink_disabled_keeps_bp_and_wellbeing():
     """[REQ-HOM-009] drink AUS → keine Drink-Numbers; BP und Wellbeing bleiben."""
     keys = _number_setup({"areas": {"drink": False}})
-    assert keys == _ids(_BP_NUMBER_KEYS | _WELLBEING_NUMBER_KEYS)
+    assert keys == _ids(_BP_NUMBER_KEYS | _WELLBEING_NUMBER_KEYS | _SYMPTOM_NUMBER_KEYS)
     assert keys.isdisjoint(_ids(_DRINK_NUMBER_KEYS))
 
 
 def test_number_setup_only_drink_when_bp_disabled():
     """[REQ-HOM-009] bp AUS → Drink- und Wellbeing-Numbers bleiben."""
     keys = _number_setup({"areas": {"bp": False}})
-    assert keys == _ids(_DRINK_NUMBER_KEYS | _WELLBEING_NUMBER_KEYS)
+    assert keys == _ids(_DRINK_NUMBER_KEYS | _WELLBEING_NUMBER_KEYS | _SYMPTOM_NUMBER_KEYS)
 
 
 def test_number_setup_wellbeing_disabled_creates_no_wellbeing_number():
     """[REQ-HOM-009] wellbeing AUS → keine Wellbeing-Eingabe."""
     keys = _number_setup({"areas": {"wellbeing": False}})
-    assert keys == _ids(_DRINK_NUMBER_KEYS | _BP_NUMBER_KEYS)
+    assert keys == _ids(_DRINK_NUMBER_KEYS | _BP_NUMBER_KEYS | _SYMPTOM_NUMBER_KEYS)
     assert keys.isdisjoint(_ids(_WELLBEING_NUMBER_KEYS))
 
 
@@ -357,3 +361,53 @@ def test_wellbeing_input_attributes_and_translation_key():
     assert entity._attr_native_max_value == 10
     assert entity._attr_native_step_value == 1
     assert entity.native_value == 1
+
+
+# --- REQ-HOM-136: Symptom-Intensität ----------------------------------------
+
+
+def _symptom_number(options: dict, inputs: dict | None = None):
+    coord = MagicMock()
+    entry = MagicMock()
+    entry.entry_id = "test-entry-1"
+    entry.options = options
+    store = MagicMock()
+    store.inputs.return_value = inputs or {}
+    store.set_inputs = AsyncMock()
+    return number_module.SymptomIntensityNumber(coord, entry, store), store
+
+
+def test_req_hom_136_symptom_intensity_defaults_to_five():
+    """[REQ-HOM-136] Ohne Entwurf gilt die Skalenmitte."""
+    entity, _store = _symptom_number({})
+
+    assert entity.native_value == 5
+    assert entity._attr_native_min_value == 0
+    assert entity._attr_native_max_value == 10
+
+
+def test_req_hom_136_symptom_intensity_reads_stored_draft():
+    """[REQ-HOM-136] Der Entwurf kommt aus `store.inputs` (neustart-fest)."""
+    entity, _store = _symptom_number({}, inputs={"symptom_intensity": 8})
+
+    assert entity.native_value == 8
+
+
+def test_req_hom_136_symptom_intensity_clamps_stored_value():
+    """[REQ-HOM-136] Ein kaputter/übergroßer gespeicherter Wert wird geklemmt."""
+    entity, _store = _symptom_number({}, inputs={"symptom_intensity": 99})
+    assert entity.native_value == 10
+
+    entity, _store = _symptom_number({}, inputs={"symptom_intensity": "kaputt"})
+    assert entity.native_value == 5
+
+
+def test_req_hom_136_symptom_intensity_writes_draft_without_event():
+    """[REQ-HOM-136] Verstellen schreibt nur den Entwurf, kein Symptom-Ereignis."""
+    entity, store = _symptom_number({})
+    entity.hass = MagicMock()
+
+    asyncio.new_event_loop().run_until_complete(entity.async_set_native_value(7))
+
+    store.set_inputs.assert_awaited_once_with("test-entry-1", "symptom_intensity", 7)
+    assert not hasattr(store, "add_symptom") or not store.add_symptom.called

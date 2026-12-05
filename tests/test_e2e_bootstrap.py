@@ -115,3 +115,35 @@ def test_ensure_non_admin_user_rejects_an_unexpected_group(monkeypatch):
 
     with pytest.raises(bootstrap.BootstrapError, match="not in group"):
         bootstrap.ensure_non_admin_user("http://localhost:8124", "admin-token")
+
+
+def test_every_known_area_is_written_explicitly():
+    """A missing `area_*` field means "keep previous", so fixtures must be explicit.
+
+    Regression guard: when the symptom area was added, the bootstrap still only
+    listed drink/bp/wellbeing. It happened to pass (missing = unchanged), but a
+    fresh instance would have depended on the integration default rather than on
+    the fixture's intent.
+    """
+    module = bootstrap
+
+    from custom_components.health_o_mat import areas
+
+    for _name, fixture_areas in module.PERSON_FIXTURES:
+        assert set(fixture_areas) == set(areas.AREAS), (
+            f"fixture areas {sorted(fixture_areas)} != {sorted(areas.AREAS)}"
+        )
+
+
+def test_options_payload_sends_every_area_field():
+    """The options-flow payload carries one `area_*` field per known area."""
+    import inspect
+    import re
+
+    module = bootstrap
+    source = inspect.getsource(module.set_person_options)
+
+    fields = set(re.findall(r'"(area_[a-z]+)":', source))
+    from custom_components.health_o_mat import areas
+
+    assert fields == {f"area_{area}" for area in areas.AREAS}

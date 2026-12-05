@@ -35,7 +35,13 @@ def _load(name: str):
 
 areas = _load("areas")
 
-ALL_ON = {"drink": True, "bp": True, "wellbeing": True, "labs": True}
+ALL_ON = {
+    "drink": True,
+    "bp": True,
+    "wellbeing": True,
+    "symptoms": True,
+    "labs": True,
+}
 
 
 def test_constants():
@@ -44,7 +50,7 @@ def test_constants():
     assert areas.AREA_BP == "bp"
     assert areas.AREA_WELLBEING == "wellbeing"
     assert areas.AREA_LABS == "labs"
-    assert areas.AREAS == ("drink", "bp", "wellbeing", "labs")
+    assert areas.AREAS == ("drink", "bp", "wellbeing", "symptoms", "labs")
     assert areas.OPTION_AREAS == "areas"
     assert areas.DEFAULT_AREAS == ALL_ON
 
@@ -73,6 +79,7 @@ def test_active_areas_explicit_drink_false_keeps_others_true():
         "drink": False,
         "bp": True,
         "wellbeing": True,
+        "symptoms": True,
         "labs": True,
     }
 
@@ -80,14 +87,20 @@ def test_active_areas_explicit_drink_false_keeps_others_true():
 def test_active_areas_missing_sub_key_stays_true():
     """[REQ-HOM-009] Fehlender Unter-Schlüssel bedeutet aktiv, nicht inaktiv."""
     result = areas.active_areas({"areas": {"bp": False}})
-    assert result == {"drink": True, "bp": False, "wellbeing": True, "labs": True}
+    assert result == {
+        "drink": True,
+        "bp": False,
+        "wellbeing": True,
+        "symptoms": True,
+        "labs": True,
+    }
     assert result["wellbeing"] is True
 
 
 def test_active_areas_unknown_keys_ignored():
     """Unbekannte Schlüssel werden weder übernommen noch als Fehler gewertet."""
     result = areas.active_areas({"areas": {"drink": False, "bogus": True, "x": False}})
-    assert set(result) == {"drink", "bp", "wellbeing", "labs"}
+    assert set(result) == {"drink", "bp", "wellbeing", "symptoms", "labs"}
     assert result["drink"] is False
     assert "bogus" not in result
 

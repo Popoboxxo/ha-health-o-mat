@@ -12,6 +12,9 @@ from .const import (
     MAX_AMOUNT_ML,
     MAX_DAILY_GOAL_ML,
     MIN_DAILY_GOAL_ML,
+    SYMPTOM_DEFAULT_INTENSITY,
+    SYMPTOM_INTENSITY_MAX,
+    SYMPTOM_INTENSITY_MIN,
     WELLBEING_STATES,
 )
 from .entity import HealthOMatEntity, signal_refresh
@@ -48,6 +51,8 @@ async def async_setup_entry(hass, entry, async_add_entities) -> None:
         )
     if active[areas.AREA_WELLBEING]:
         entities.append(WellbeingInputNumber(coord, entry, store))
+    if active[areas.AREA_SYMPTOMS]:
+        entities.append(SymptomIntensityNumber(coord, entry, store))
     async_add_entities(entities)
 
 
@@ -235,3 +240,36 @@ class WellbeingInputNumber(HealthOMatNumber):
             dt_util.now().isoformat(),
             audit_limit=logic.audit_limit_from_options(self._entry.options),
         )
+
+
+class SymptomIntensityNumber(HealthOMatNumber):
+    """Intensitäts-Entwurf für die Schnell-Eingabe (REQ-HOM-136).
+
+    Bewusst ein **Entwurf** wie die Blutdruck-Eingabefelder (REQ-HOM-104): der
+    Wert liegt in `store.inputs["symptom_intensity"]` und überlebt einen
+    Neustart; geschrieben wird erst über `button.symptom_log` /
+    `button.symptom_clear`. So löst ein versehentliches Verstellen keinen
+    Datensatz aus.
+    """
+
+    _attr_translation_key = "symptom_intensity"
+    _attr_icon = "mdi:gauge"
+    _attr_native_min_value = SYMPTOM_INTENSITY_MIN
+    _attr_native_max_value = SYMPTOM_INTENSITY_MAX
+    _attr_native_step_value = 1
+
+    def __init__(self, coordinator, entry, store) -> None:
+        super().__init__(coordinator, entry, "number_symptom_intensity")
+        self._store = store
+
+    @property
+    def native_value(self) -> float:
+        raw = self._store.inputs(self._entry.entry_id).get("symptom_intensity")
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            return SYMPTOM_DEFAULT_INTENSITY
+        return max(SYMPTOM_INTENSITY_MIN, min(value, SYMPTOM_INTENSITY_MAX))
+
+    async def _apply(self, value: float) -> None:
+        await self._store.set_inputs(self._entry.entry_id, "symptom_intensity", int(round(value)))

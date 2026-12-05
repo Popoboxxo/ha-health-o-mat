@@ -23,8 +23,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from . import errors, logic, parser
-from .areas import AREA_LABS, AREAS, OPTION_AREAS, active_areas
+from . import errors, logic, parser, symptom_parser
+from .areas import AREA_LABS, AREA_SYMPTOMS, AREAS, OPTION_AREAS, active_areas
 from .const import (
     AUDIT_LIMIT_OPTION,
     DEFAULT_DAILY_GOAL_ML,
@@ -48,14 +48,22 @@ from .const import (
     MAX_QUICK_DRINK_KEY_LEN,
     MAX_QUICK_DRINK_LABEL_LEN,
     MAX_RETENTION_MONTHS,
+    MAX_SYMPTOM_ACTIVE_HOURS,
     MIN_BP_VALUE,
     MIN_DAILY_GOAL_ML,
+    MIN_SYMPTOM_ACTIVE_HOURS,
     OPTION_LAB_CUSTOM_MARKERS,
     OPTION_LAB_DEFAULT_UNITS,
     OPTION_LAB_HIDDEN_CATEGORIES,
     OPTION_LAB_HIDE_PANEL_DISCLAIMER,
     OPTION_LAB_REF_OVERRIDES,
+    OPTION_SYMPTOM_ACTIVE_HOURS,
+    OPTION_SYMPTOM_CUSTOM,
+    OPTION_SYMPTOM_HIDE_DISCLAIMER,
     OPTION_WELLBEING_CONFIRM,
+    SYMPTOM_INTENSITY_MAX,
+    SYMPTOM_INTENSITY_MIN,
+    SYMPTOM_NOTE_MAX_LEN,
     WELLBEING_IMAGES_OPTION,
     WELLBEING_STATES,
 )
@@ -63,7 +71,7 @@ from .entity import effective_person, signal_refresh
 from .frontend import shared_data
 from .importer import list_import_files as _list_import_files
 from .panel import OPTION_ENABLE_SIDEBAR_PANEL
-from .store import HealthOMatStore, lab_reading_chrono_key
+from .store import HealthOMatStore, lab_reading_chrono_key, symptom_chrono_key
 from .ui_store import HealthOMatUiStore
 
 try:  # HA-Kernkomponente; Import bleibt tolerant, damit das Paket auch ohne
@@ -120,6 +128,9 @@ COMMAND_ADD_LAB_REPORT = "health_o_mat/add_lab_report"
 COMMAND_REMOVE_LAB_REPORT = "health_o_mat/remove_lab_report"
 COMMAND_REMOVE_LAST_LAB_VALUE = "health_o_mat/remove_last_lab_value"
 COMMAND_SET_WELLBEING = "health_o_mat/set_wellbeing"
+COMMAND_ADD_SYMPTOM = "health_o_mat/add_symptom"
+COMMAND_ADD_SYMPTOM_TEXT = "health_o_mat/add_symptom_text"
+COMMAND_UNDO_SYMPTOM = "health_o_mat/undo_symptom"
 COMMAND_LIST_HISTORY = "health_o_mat/list_history"
 COMMAND_VOID_ENTRY = "health_o_mat/void_entry"
 COMMAND_RESTORE_ENTRY = "health_o_mat/restore_entry"
@@ -161,11 +172,14 @@ MIN_DRINK_ML = 1
 UNDO_DRINK = "drinks"
 UNDO_BLOOD_PRESSURE = "blood_pressure"
 UNDO_WELLBEING = "wellbeing"
+UNDO_SYMPTOMS = "symptoms"
 _UNDO_ALIASES: dict[str, str] = {
     "drink": UNDO_DRINK,
     "drinks": UNDO_DRINK,
     "blood_pressure": UNDO_BLOOD_PRESSURE,
     "wellbeing": UNDO_WELLBEING,
+    "symptom": UNDO_SYMPTOMS,
+    "symptoms": UNDO_SYMPTOMS,
 }
 
 # Shared-Bereich: Lazy-Singleton des Per-User-UI-Stores.
@@ -220,10 +234,19 @@ SETTINGS_KEYS: tuple[str, ...] = (
     OPTION_LAB_REF_OVERRIDES,
     OPTION_LAB_HIDDEN_CATEGORIES,
     OPTION_LAB_HIDE_PANEL_DISCLAIMER,
+    OPTION_SYMPTOM_ACTIVE_HOURS,
+    OPTION_SYMPTOM_CUSTOM,
+    OPTION_SYMPTOM_HIDE_DISCLAIMER,
 )
 
 # Datensätze des bestehenden `health_o_mat.export_csv`-Service (services.yaml).
-EXPORT_DATASETS: tuple[str, ...] = ("drinks", "blood_pressure", "lab_values", "all")
+EXPORT_DATASETS: tuple[str, ...] = (
+    "drinks",
+    "blood_pressure",
+    "symptoms",
+    "lab_values",
+    "all",
+)
 DEFAULT_EXPORT_DATASET = "all"
 
 DEFAULT_QUICK_DRINK_ICON = "mdi:cup-water"
@@ -305,6 +328,13 @@ SETTINGS_SCHEMA = vol.Schema(
         # Wohlbefinden-Bestätigung (REQ-HOM-114): STRIKT bool, kein Coerce —
         # `vol.Boolean()` würde "true"/1 akzeptieren und still umdeuten.
         vol.Optional(OPTION_WELLBEING_CONFIRM): _strict_bool,
+        # Symptome (REQ-HOM-136): strikt bool / strikt int, kein Coerce.
+        vol.Optional(OPTION_SYMPTOM_HIDE_DISCLAIMER): _strict_bool,
+        vol.Optional(OPTION_SYMPTOM_ACTIVE_HOURS): vol.All(
+            _strict_int,
+            vol.Range(min=MIN_SYMPTOM_ACTIVE_HOURS, max=MAX_SYMPTOM_ACTIVE_HOURS),
+        ),
+        vol.Optional(OPTION_SYMPTOM_CUSTOM): list,
         # Panel-Disclaimer-Schalter (REQ-HOM-125): strikt bool, kein Coerce.
         vol.Optional(OPTION_LAB_HIDE_PANEL_DISCLAIMER): _strict_bool,
         vol.Optional("sys_threshold"): vol.All(
@@ -519,6 +549,14 @@ def build_panel_data(hass: HomeAssistant, entry_id: str, now: datetime) -> dict[
         },
         "bp": _bp_block(entry, readings, now),
         "wellbeing": _wellbeing_block(data, entry),
+        # Additiv (REQ-HOM-136): Gesamtleiste + Katalog + Verlauf. Bei
+        # deaktiviertem Bereich ein leerer Block statt eines Sonderfalls im
+        # Frontend.
+        "symptoms": (
+            _symptoms_block(entry, data, now)
+            if active_areas(options).get(AREA_SYMPTOMS)
+            else _empty_symptoms_block()
+        ),
         # Additiv (REQ-HOM-122): alle Kategorien + effektiven Marker (Katalog +
         # Custom) mit letztem aktivem Wert, Referenzbereich und Verlauf. Nur
         # wenn die Lab-Fläche aktiv ist — sonst leerer Block statt Sonderfall
@@ -644,6 +682,96 @@ def _wellbeing_history(items: Any, images: dict[str, str] | None = None) -> list
             }
         )
     return history
+
+
+# --- Symptome (REQ-HOM-136) ------------------------------------------------
+
+# Obergrenze des Symptom-Verlaufs im `panel_data`-Block (Payload-Grenze N-1,
+# gleiche Regel wie `HISTORY_ATTRIBUTE_LIMIT`).
+SYMPTOM_HISTORY_LIMIT = 100
+
+
+def _symptom_label(symptom_key: Any, symptoms: Mapping[str, dict]) -> str | None:
+    """Anzeigename eines Symptoms (Katalog/Custom) für Panel und Karte."""
+    definition = symptoms.get(str(symptom_key or ""))
+    if not isinstance(definition, Mapping):
+        return None
+    return definition.get("name_de") or definition.get("name") or definition.get("name_en")
+
+
+def _symptoms_block(entry: Any, data: dict, now: datetime) -> dict[str, Any]:
+    """Symptom-Block für `panel_data` (REQ-HOM-136) — kein Zweit-Datenmodell.
+
+    Enthält den effektiven Katalog (Katalog + Custom), die Gesamtleiste
+    (Tagesbelastung, 7-Tage-Trend, aktive Symptome), die Häufigkeit der letzten
+    30 Tage und die letzten `SYMPTOM_HISTORY_LIMIT` Ereignisse. Werte stammen
+    ausschließlich aus der aktiven Store-Sicht; voided Einträge werden nie
+    sichtbar.
+    """
+    options = getattr(entry, "options", None) or {}
+    symptoms = logic.effective_symptoms(options.get(OPTION_SYMPTOM_CUSTOM))
+    entries = data.get("symptom_entries") or []
+    active_hours = logic.symptom_active_hours_from_options(options)
+    reset_hour = _as_int(options.get("daily_reset_hour"), 0)
+
+    # Sortierung auf dem INSTANT, nicht lexikografisch auf dem String:
+    # `…+02:00` und `…Z` beschreiben denselben Moment trotz abweichender
+    # Zeichenfolge (Offset-/DST-Falle, siehe `_history_instant`).
+    history: list[dict[str, Any]] = []
+    for item in sorted(
+        (item for item in entries if isinstance(item, Mapping)),
+        key=symptom_chrono_key,
+        reverse=True,
+    )[:SYMPTOM_HISTORY_LIMIT]:
+        history.append(
+            {
+                "id": item.get("id"),
+                "ts": item.get("ts"),
+                "symptom_key": item.get("symptom_key"),
+                "symptom_label": _symptom_label(item.get("symptom_key"), symptoms),
+                "intensity": item.get("intensity"),
+                "note": item.get("note"),
+                "src": item.get("src"),
+            }
+        )
+
+    return {
+        "scale_min": SYMPTOM_INTENSITY_MIN,
+        "scale_max": SYMPTOM_INTENSITY_MAX,
+        "active_window_hours": active_hours,
+        "catalog": [
+            {
+                "key": key,
+                "name": definition.get("name_de") or definition.get("name"),
+                "name_en": definition.get("name_en") or definition.get("name"),
+                "icon": definition.get("icon"),
+                "is_custom": bool(definition.get("is_custom")),
+            }
+            for key, definition in symptoms.items()
+        ],
+        "today": logic.symptom_day_load(entries, now, hour=reset_hour),
+        "trend": logic.symptom_trend(entries, now),
+        "active": logic.symptom_active(entries, now, active_hours),
+        "frequency": logic.symptom_frequency(entries, now, 30),
+        "history": history,
+        "hide_disclaimer": bool(options.get(OPTION_SYMPTOM_HIDE_DISCLAIMER, False)),
+    }
+
+
+def _empty_symptoms_block() -> dict[str, Any]:
+    """Leerer Symptom-Block für deaktivierte Bereiche (kein Sonderfall im UI)."""
+    return {
+        "scale_min": SYMPTOM_INTENSITY_MIN,
+        "scale_max": SYMPTOM_INTENSITY_MAX,
+        "active_window_hours": logic.symptom_active_hours_from_options(None),
+        "catalog": [],
+        "today": {"load": 0, "episodes": 0, "max_intensity": 0, "by_symptom": {}},
+        "trend": None,
+        "active": [],
+        "frequency": {},
+        "history": [],
+        "hide_disclaimer": False,
+    }
 
 
 # --- Laborwerte (REQ-HOM-122) ----------------------------------------------
@@ -823,6 +951,13 @@ def _entry_ready(hass: HomeAssistant, entry_id: str) -> bool:
     return _coordinator(hass, entry_id) is not None
 
 
+def _entry_options(hass: HomeAssistant, entry_id: str) -> dict[str, Any]:
+    """`entry.options` einer geladenen Person (leeres Dict wenn unbekannt)."""
+    entry = _runtime_entry(hass, entry_id)
+    options = getattr(entry, "options", None) if entry is not None else None
+    return dict(options) if isinstance(options, Mapping) else {}
+
+
 def _send_entry_error(connection: Any, msg: dict[str, Any], entry_id: str) -> None:
     """Sauberer WS-Fehler für eine unbekannte/nicht geladene Person."""
     connection.send_error(
@@ -977,6 +1112,13 @@ def _history_item(
         )
         if include_report_ref:
             entry["report_ref"] = item.get("report_ref")
+    elif kind == logic.HISTORY_KIND_SYMPTOMS:
+        entry.update(
+            symptom_key=item.get("symptom_key"),
+            intensity=item.get("intensity"),
+            note=item.get("note"),
+            src=item.get("src"),
+        )
     else:  # wellbeing
         entry.update(key=item.get("key"))
     return entry
@@ -1210,6 +1352,34 @@ async def async_register_ws_api(hass: HomeAssistant) -> None:
             {vol.Required("entry_id"): str, vol.Required("marker"): str},
         ),
         (
+            COMMAND_ADD_SYMPTOM,
+            websocket_add_symptom,
+            {
+                vol.Required("entry_id"): str,
+                vol.Required("symptom"): str,
+                # Coerce(float) + fachliche Ganzzahlprüfung im Handler: liefert
+                # den stabilen Code `invalid_intensity` statt einer generischen
+                # Schema-Meldung (Muster `add_symptom`-Service).
+                vol.Required("intensity"): vol.Coerce(float),
+                vol.Optional("note"): vol.All(str, vol.Length(max=SYMPTOM_NOTE_MAX_LEN)),
+                vol.Optional("ts"): str,
+            },
+        ),
+        (
+            COMMAND_ADD_SYMPTOM_TEXT,
+            websocket_add_symptom_text,
+            {
+                vol.Required("entry_id"): str,
+                vol.Required("text"): vol.All(str, vol.Length(min=1, max=120)),
+                vol.Optional("ts"): str,
+            },
+        ),
+        (
+            COMMAND_UNDO_SYMPTOM,
+            websocket_undo_symptom,
+            {vol.Required("entry_id"): str},
+        ),
+        (
             COMMAND_SET_WELLBEING,
             websocket_set_wellbeing,
             {
@@ -1279,7 +1449,7 @@ async def async_register_ws_api(hass: HomeAssistant) -> None:
                 vol.Exclusive("filename", "import_source"): str,
                 vol.Exclusive("content", "import_source"): str,
                 vol.Optional("dataset", default="all"): vol.In(
-                    ["drinks", "blood_pressure", "lab_values", "all"]
+                    ["drinks", "blood_pressure", "symptoms", "lab_values", "all"]
                 ),
             },
         ),
@@ -2035,6 +2205,165 @@ async def websocket_set_wellbeing(
     connection.send_result(msg["id"])
 
 
+async def websocket_add_symptom(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
+    """`health_o_mat/add_symptom` → Symptom-Ereignis erfassen (REQ-HOM-136).
+
+    `intensity == 0` ist der explizite "beendet"-Eintrag. Der Handler prüft
+    Symptom und Intensität selbst (Tests/interne Pfade umgehen das Schema) und
+    liefert ausschließlich Katalog-Fehlercodes.
+    """
+    entry_id = msg["entry_id"]
+    store = _store(hass)
+    if store is None or not _entry_ready(hass, entry_id):
+        _send_entry_error(connection, msg, entry_id)
+        return
+    options = _entry_options(hass, entry_id)
+    raw_symptom = msg.get("symptom")
+    candidates = logic.resolve_symptom_candidates(raw_symptom, options.get(OPTION_SYMPTOM_CUSTOM))
+    if not candidates:
+        errors.send_ws_error(
+            connection,
+            msg["id"],
+            ERR_INVALID_FORMAT,
+            "unknown_symptom",
+            {"symptom": raw_symptom},
+        )
+        return
+    if len(candidates) > 1:
+        errors.send_ws_error(
+            connection,
+            msg["id"],
+            ERR_INVALID_FORMAT,
+            "symptom_ambiguous",
+            {"symptom": raw_symptom},
+        )
+        return
+    symptom_key = candidates[0]
+    try:
+        intensity_value = float(msg.get("intensity"))
+    except (TypeError, ValueError):
+        errors.send_ws_error(
+            connection,
+            msg["id"],
+            ERR_INVALID_FORMAT,
+            "invalid_intensity",
+            {"value": msg.get("intensity")},
+        )
+        return
+    if not intensity_value.is_integer() or not (
+        SYMPTOM_INTENSITY_MIN <= int(intensity_value) <= SYMPTOM_INTENSITY_MAX
+    ):
+        errors.send_ws_error(
+            connection,
+            msg["id"],
+            ERR_INVALID_FORMAT,
+            "invalid_intensity",
+            {"value": msg.get("intensity")},
+        )
+        return
+    raw_note = msg.get("note")
+    note = str(raw_note).strip() if raw_note else None
+    now = dt_util.now()
+    try:
+        ts_iso = parse_entry_ts(msg.get("ts"), now) or now.isoformat()
+    except ValueError:
+        errors.send_ws_error(
+            connection, msg["id"], ERR_INVALID_FORMAT, "invalid_ts", {"value": msg.get("ts")}
+        )
+        return
+    await store.add_symptom(
+        entry_id,
+        ts_iso,
+        symptom_key,
+        int(intensity_value),
+        note=note or None,
+        src="panel",
+        created_ts_iso=now.isoformat(),
+        actor=user_id_of(connection),
+        audit_limit=_audit_limit(hass, entry_id),
+    )
+    signal_refresh(hass, entry_id)
+    connection.send_result(msg["id"])
+
+
+async def websocket_add_symptom_text(
+    hass: HomeAssistant, connection: Any, msg: dict[str, Any]
+) -> None:
+    """`health_o_mat/add_symptom_text` → Freitext-Eingabe parsen und buchen.
+
+    Die Grammatik lebt **ausschließlich** in `symptom_parser` (Python) — ein
+    zweiter Parser im Frontend würde still auseinanderdriften. Der Handler
+    liefert dieselben Katalog-Fehlercodes wie der strukturierte Pfad und
+    schreibt im Fehlerfall nichts.
+    """
+    entry_id = msg["entry_id"]
+    store = _store(hass)
+    if store is None or not _entry_ready(hass, entry_id):
+        _send_entry_error(connection, msg, entry_id)
+        return
+    options = _entry_options(hass, entry_id)
+    custom = options.get(OPTION_SYMPTOM_CUSTOM)
+    result = symptom_parser.parse_symptom(msg.get("text"), symptoms=custom)
+    if not result.ok:
+        errors.send_ws_error(
+            connection,
+            msg["id"],
+            ERR_INVALID_FORMAT,
+            result.error or "unknown_symptom",
+            {"symptom": msg.get("text")},
+        )
+        return
+    now = dt_util.now()
+    try:
+        ts_iso = parse_entry_ts(msg.get("ts"), now) or now.isoformat()
+    except ValueError:
+        errors.send_ws_error(
+            connection, msg["id"], ERR_INVALID_FORMAT, "invalid_ts", {"value": msg.get("ts")}
+        )
+        return
+    await store.add_symptom(
+        entry_id,
+        ts_iso,
+        result.symptom_key,
+        int(result.intensity or 0),
+        note=result.note or None,
+        src="panel",
+        created_ts_iso=now.isoformat(),
+        actor=user_id_of(connection),
+        audit_limit=_audit_limit(hass, entry_id),
+    )
+    signal_refresh(hass, entry_id)
+    connection.send_result(
+        msg["id"],
+        {
+            "symptom_key": result.symptom_key,
+            "intensity": result.intensity,
+            "note": result.note,
+        },
+    )
+
+
+async def websocket_undo_symptom(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
+    """`health_o_mat/undo_symptom` → letztes aktives Symptom voiden."""
+    entry_id = msg["entry_id"]
+    store = _store(hass)
+    if store is None or not _entry_ready(hass, entry_id):
+        _send_entry_error(connection, msg, entry_id)
+        return
+    removed = await store.remove_last_symptom(
+        entry_id,
+        actor=user_id_of(connection),
+        audit_limit=_audit_limit(hass, entry_id),
+    )
+    if not removed:
+        errors.send_ws_error(
+            connection, msg["id"], ERR_NOT_FOUND, "nothing_to_remove", {"kind": UNDO_SYMPTOMS}
+        )
+        return
+    signal_refresh(hass, entry_id)
+    connection.send_result(msg["id"])
+
+
 # --- Live-Subscription ------------------------------------------------------
 
 
@@ -2253,6 +2582,11 @@ def build_settings(entry: Any) -> dict[str, Any]:
         OPTION_LAB_HIDE_PANEL_DISCLAIMER: bool(
             options.get(OPTION_LAB_HIDE_PANEL_DISCLAIMER, False)
         ),
+        # Symptome (REQ-HOM-136): normalisierte Custom-Symptome, effektives
+        # Aktivitätsfenster und Disclaimer-Schalter.
+        OPTION_SYMPTOM_CUSTOM: logic.normalize_symptom_custom(options.get(OPTION_SYMPTOM_CUSTOM)),
+        OPTION_SYMPTOM_ACTIVE_HOURS: logic.symptom_active_hours_from_options(options),
+        OPTION_SYMPTOM_HIDE_DISCLAIMER: bool(options.get(OPTION_SYMPTOM_HIDE_DISCLAIMER, False)),
         # Read-only Referenzdaten aus const.py — die Admin-Maske baut daraus die
         # Referenzbereich-Tabelle auf, ohne einen zweiten WS-Request. Kein
         # Options-Schlüssel, wird von `set_settings` ignoriert (nicht in
@@ -2277,7 +2611,10 @@ def _invalid_setting(field: str) -> dict[str, Any]:
 
 
 def parse_settings_message(
-    msg: Mapping[str, Any], *, previous_markers: Any = None
+    msg: Mapping[str, Any],
+    *,
+    previous_markers: Any = None,
+    previous_symptoms: Any = None,
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """WS-Payload → (Options-Updates, Fehlerobjekt). Reine Funktion.
 
@@ -2344,6 +2681,21 @@ def parse_settings_message(
         # gespeicherten Marker schützen einen fehlenden `key` vor Drift (A-2).
         updates[OPTION_LAB_CUSTOM_MARKERS] = logic.normalize_lab_custom_markers(
             raw_markers, previous_markers
+        )
+
+    if OPTION_SYMPTOM_CUSTOM in raw:
+        raw_symptoms = raw.pop(OPTION_SYMPTOM_CUSTOM)
+        if not isinstance(raw_symptoms, list):
+            _LOGGER.debug(
+                "Health-O-Mat: invalid %s payload type %s",
+                OPTION_SYMPTOM_CUSTOM,
+                type(raw_symptoms).__name__,
+            )
+            return {}, _invalid_setting(OPTION_SYMPTOM_CUSTOM)
+        # Normalisierung statt Durchreichen: stabile Slugs, Kollisions-Suffixe
+        # und `previous`-Vererbung gegen Client-Drift (Muster Labor-Marker).
+        updates[OPTION_SYMPTOM_CUSTOM] = logic.normalize_symptom_custom(
+            raw_symptoms, previous_symptoms
         )
 
     if OPTION_LAB_DEFAULT_UNITS in raw:
@@ -2428,9 +2780,11 @@ async def websocket_set_settings(hass: HomeAssistant, connection: Any, msg: dict
     if entry is None:
         _send_entry_error(connection, msg, entry_id)
         return
+    current_options_for_parse = getattr(entry, "options", None) or {}
     updates, error = parse_settings_message(
         msg,
-        previous_markers=(getattr(entry, "options", None) or {}).get(OPTION_LAB_CUSTOM_MARKERS),
+        previous_markers=current_options_for_parse.get(OPTION_LAB_CUSTOM_MARKERS),
+        previous_symptoms=current_options_for_parse.get(OPTION_SYMPTOM_CUSTOM),
     )
     if error is not None:
         errors.send_ws_error(

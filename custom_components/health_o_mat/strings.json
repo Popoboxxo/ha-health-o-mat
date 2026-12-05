@@ -319,6 +319,21 @@
       },
       "lab_hba1c": {
         "name": "HbA1c"
+      },
+      "symptom_load_today": {
+        "name": "Symptom load today"
+      },
+      "symptom_active": {
+        "name": "Active symptoms"
+      },
+      "symptom_trend": {
+        "name": "Symptom trend"
+      },
+      "symptom_frequency": {
+        "name": "Symptom frequency"
+      },
+      "symptom_last": {
+        "name": "Last symptom"
       }
     },
     "binary_sensor": {
@@ -398,6 +413,12 @@
       },
       "report_excellent": {
         "name": "Report: Excellent"
+      },
+      "symptom_log": {
+        "name": "Log symptom"
+      },
+      "symptom_clear": {
+        "name": "Symptom ended"
       }
     },
     "select": {
@@ -415,6 +436,27 @@
           "great": "Great",
           "excellent": "Excellent"
         }
+      },
+      "symptom_picker": {
+        "name": "Symptom",
+        "state": {
+          "headache": "Headache",
+          "nausea": "Nausea",
+          "dizziness": "Dizziness",
+          "fatigue": "Fatigue",
+          "pain": "Pain",
+          "cramps": "Cramps",
+          "palpitations": "Palpitations",
+          "shortness_of_breath": "Shortness of breath",
+          "fever": "Fever",
+          "sore_throat": "Sore throat",
+          "cough": "Cough",
+          "rash": "Rash",
+          "itching": "Itching",
+          "insomnia": "Insomnia",
+          "anxiety": "Anxiety",
+          "mood_swing": "Low mood"
+        }
       }
     },
     "text": {
@@ -423,6 +465,9 @@
       },
       "measurement_note": {
         "name": "Measurement note"
+      },
+      "symptom_freetext": {
+        "name": "Log symptom (free text)"
       }
     },
     "number": {
@@ -449,6 +494,9 @@
       },
       "wellbeing_input": {
         "name": "Wellbeing input"
+      },
+      "symptom_intensity": {
+        "name": "Symptom intensity"
       }
     }
   },
@@ -694,6 +742,46 @@
         "marker": {
           "name": "Marker",
           "description": "Stable marker key whose last value is removed."
+        }
+      }
+    },
+    "add_symptom": {
+      "name": "Log symptom",
+      "description": "Stores a symptom event with timestamp, intensity (0-10) and an optional note. Intensity 0 ends the symptom explicitly and counts neither as an episode nor in the daily load.",
+      "fields": {
+        "person": {
+          "name": "Person",
+          "description": "Person name (empty = the only configured person)."
+        },
+        "symptom": {
+          "name": "Symptom",
+          "description": "Catalog key, custom symptom name or alias (e.g. headache, nausea)."
+        },
+        "intensity": {
+          "name": "Intensity",
+          "description": "Severity from 0 (no longer present) to 10 (very strong)."
+        },
+        "note": {
+          "name": "Note",
+          "description": "Optional free-text note (max. 255 characters)."
+        },
+        "source": {
+          "name": "Source",
+          "description": "Free origin tag (optional)."
+        },
+        "ts": {
+          "name": "Timestamp",
+          "description": "Time of the entry as ISO 8601. Empty = now. At most 5 minutes in the future, not before 1900."
+        }
+      }
+    },
+    "remove_last_symptom": {
+      "name": "Undo last symptom",
+      "description": "Removes the most recent active symptom event (undo). The entry is marked deleted and stays restorable in the history.",
+      "fields": {
+        "person": {
+          "name": "Person",
+          "description": "Person name (empty = the only configured person)."
         }
       }
     }
@@ -1110,7 +1198,47 @@
     "ui_panel_lab_report_discard": "Discard this report",
     "ui_panel_lab_report_discard_confirm": "Discard this report with {count} values?",
     "ui_panel_lab_report_row_hint": "Row {row}",
-    "ui_panel_val_lab_value": "Please enter a marker and a numeric value."
+    "ui_panel_val_lab_value": "Please enter a marker and a numeric value.",
+    "ui_common_area_symptoms": "Symptoms",
+    "ui_panel_tab_symptoms": "Symptoms",
+    "ui_panel_symptom_question": "What do you notice?",
+    "ui_panel_symptom_load": "Load today",
+    "ui_panel_symptom_episodes": "Episodes",
+    "ui_panel_symptom_trend": "7-day trend",
+    "ui_panel_symptom_active_count": "Active",
+    "ui_panel_symptom_active_title": "Active symptoms",
+    "ui_panel_symptom_none_active": "No symptom is currently active.",
+    "ui_panel_symptom_intensity": "Intensity",
+    "ui_panel_symptom_note": "Note (optional)",
+    "ui_panel_symptom_report": "Log",
+    "ui_panel_symptom_clear": "Ended",
+    "ui_panel_symptom_pick": "Symptom",
+    "ui_panel_symptom_active_until": "active until",
+    "ui_panel_symptom_history_title": "Symptom history",
+    "ui_panel_symptom_frequency_title": "Frequency (30 days)",
+    "ui_panel_symptom_frequency_symptom": "Symptom",
+    "ui_panel_symptom_frequency_episodes": "Episodes",
+    "ui_panel_symptom_frequency_days": "Days",
+    "ui_panel_symptom_frequency_empty": "No symptoms in the last 30 days.",
+    "ui_panel_symptom_correlation_hint": "Tip: chart the symptom load against drinks, caffeine, blood pressure or wellbeing in a history graph to spot correlations.",
+    "ui_panel_symptom_disclaimer": "Symptoms are counted, not assessed. This is not medical advice.",
+    "ui_panel_symptom_empty": "No symptom logged yet.",
+    "ui_admin_symptom_active_hours": "Symptom considered active for (hours)",
+    "ui_admin_symptom_active_hours_hint": "A symptom without a new entry automatically stops being active after this time (1-72 hours). The explicit 'ended' entry always ends it immediately.",
+    "ui_admin_symptom_custom": "Custom symptoms",
+    "ui_admin_symptom_custom_hint": "Name and optional icon of your own symptoms.",
+    "ui_common_kind_symptoms": "Symptoms",
+    "ui_common_add": "Add",
+    "ui_editor_symptoms": "Symptoms (load, trend, active)",
+    "ui_editor_symptom_input": "Log symptom",
+    "ui_panel_val_symptom": "Please enter a whole number between 0 and {max}.",
+    "ui_panel_val_symptom_hours": "Symptom activity window: a whole number between {min} and {max} hours.",
+    "ui_admin_symptom_custom_empty": "No custom symptoms yet.",
+    "ui_admin_symptom_custom_icon": "Icon",
+    "ui_admin_symptom_hide_disclaimer": "Hide the medical note in the symptom tab",
+    "ui_panel_symptom_freetext_hint": "Or as free text",
+    "ui_panel_symptom_freetext_placeholder": "e.g. headache 7",
+    "ui_panel_symptom_freetext_submit": "Log"
   },
   "exceptions": {
     "no_person_configured": {
@@ -1217,6 +1345,15 @@
     },
     "config_flow_failed": {
       "message": "The config flow could not be started."
+    },
+    "unknown_symptom": {
+      "message": "Unknown symptom {symptom}."
+    },
+    "invalid_intensity": {
+      "message": "Invalid intensity (expected 0-10)."
+    },
+    "symptom_ambiguous": {
+      "message": "Symptom {symptom} is ambiguous."
     }
   },
   "issues": {

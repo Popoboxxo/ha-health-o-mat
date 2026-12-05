@@ -52,7 +52,7 @@
 
 const CARD_TAG = "health-o-mat-card";
 const EDITOR_TAG = "health-o-mat-card-editor";
-const CARD_VERSION = "0.22.1";
+const CARD_VERSION = "0.24.0";
 
 /* Eingebaute Fallback-Getraenke (nur wenn weder `quick_drinks` noch
  * `panel_data.quick_drinks` vorliegen). Die `key`s entsprechen den
@@ -124,6 +124,8 @@ const CARD_SHOW_KEYS = [
   "show_blood_pressure_input",
   "show_wellbeing_input",
   "show_wellbeing_numeric",
+  "show_symptoms",
+  "show_symptom_input",
   "show_undo",
 ];
 
@@ -374,6 +376,12 @@ const CARD_CSS = `
   .row .emoji { font-size: 1.6rem; line-height: 1; }
   .row .label { flex: 1; min-width: 0; }
   .row .sub { font-size: .8rem; color: var(--secondary-text-color, #727272); }
+  .row-title { font-weight: 600; }
+  .row-values { display: flex; flex-wrap: wrap; gap: 10px; font-size: .82rem; }
+  .row .muted, .muted { color: var(--secondary-text-color, #727272); }
+  .chip { padding: 4px 9px; border-radius: 999px; font-size: .78rem;
+    background: var(--secondary-background-color, rgba(0,0,0,.06)); }
+  .symptom-active { display: flex; flex-wrap: wrap; gap: 6px; }
   .row .score { margin-left: auto; font-weight: 700; font-size: .95rem;
     color: var(--primary-color, #03a9f4); white-space: nowrap; }
   .wb-trend { width: 100%; }
@@ -652,6 +660,8 @@ function normalizeCardConfig(raw) {
     /* Verlauf der letzten 5 Einträge — Default `false` und bewusst NICHT in
      * `CARD_SHOW_KEYS` (die sind reine `show_*`-Schalter mit Default `true`). */
     showHistory: toBool(source.show_history, false),
+    /* REQ-HOM-136: Symptom-Filter (leer = alle Symptome der Person). */
+    symptoms: normalizeStringList(source.symptoms),
   };
 }
 
@@ -1031,6 +1041,10 @@ class HealthOMatCard extends HTMLElement {
     this._historyBusy = false;
     this._historyConfirm = null; // { kind, id }
     this._undoBusyKind = "";
+    this._symptomKey = "";
+    this._symptomIntensity = 5;
+    this._symptomError = "";
+    this._busySymptom = false;
     this._renderScheduled = false;
     this._listenersAttached = false;
     this._onCardClick = this._onCardClick.bind(this);
@@ -1066,6 +1080,10 @@ class HealthOMatCard extends HTMLElement {
     this._historyBusy = false;
     this._historyConfirm = null;
     this._undoBusyKind = "";
+    this._symptomKey = "";
+    this._symptomIntensity = 5;
+    this._symptomError = "";
+    this._busySymptom = false;
     this._activeEntry = activeEntryId(config, "");
     this._render();
     if (this._hass) this._loadData();
@@ -1084,6 +1102,8 @@ class HealthOMatCard extends HTMLElement {
     if (flags.show_manual_amounts) size += 1;
     if (flags.show_blood_pressure_input) size += 2; // Formular + Notiz
     if (flags.show_wellbeing_input) size += 3; // 10 Buttons + Zahleneingabe
+    if (flags.show_symptoms) size += 2; // KPI-Zeile + aktive Liste
+    if (flags.show_symptom_input) size += 2; // Picker + Intensität
     if (flags.show_undo) size += 1;
     if (this._configNorm().showHistory) size += 2; // optionale Verlaufslisten
     return Math.max(1, size);
@@ -1268,7 +1288,9 @@ class HealthOMatCard extends HTMLElement {
   _areas() {
     // Backwards compatible: a missing `areas` payload (old backend) or a
     // missing individual key means "enabled" — only an explicit false hides.
-    const base = { drink: true, bp: true, wellbeing: true };
+    // `symptoms` (and `labs`, unused here) must be listed: iterating only the
+    // keys of `base` would silently drop a newly added area.
+    const base = { drink: true, bp: true, wellbeing: true, symptoms: true, labs: true };
     const raw = this._data && this._data.areas;
     if (raw && typeof raw === "object") {
       for (const key of Object.keys(base)) {
@@ -1544,6 +1566,152 @@ class HealthOMatCard extends HTMLElement {
 
   /* `ts`: undefined = aus dem Feld lesen (Sofort-Modus), String = bereits
    * aufgelöster Zeitpunkt der Vormerkung. */
+  /* ---- Symptome (REQ-HOM-136) ------------------------------------------ */
+
+  _symptomsBlock() {
+    return (this._data && this._data.symptoms) || null;
+  }
+
+  /* Katalog der Person, optional auf `symptoms`-Filter der Konfiguration
+   * eingeschränkt (leer = alle). */
+  _symptomCatalog() {
+    const block = this._symptomsBlock();
+    const catalog = block && Array.isArray(block.catalog) ? block.catalog : [];
+    const filter = this._configNorm().symptoms || [];
+    if (!filter.length) return catalog;
+    return catalog.filter((entry) => filter.includes(entry.key));
+  }
+
+  _symptomDraftKey() {
+    const catalog = this._symptomCatalog();
+    if (!catalog.length) return "";
+    const staged = this._symptomKey;
+    if (staged && catalog.some((entry) => entry.key === staged)) return staged;
+    return catalog[0].key;
+  }
+
+  _symptomSummary() {
+    const block = this._symptomsBlock();
+    if (!block) return "";
+    const today = block.today || {};
+    const trend = block.trend || null;
+    const active = Array.isArray(block.active) ? block.active : [];
+    const catalog = Array.isArray(block.catalog) ? block.catalog : [];
+    const byKey = new Map(catalog.map((entry) => [entry.key, entry]));
+    const trendText =
+      trend && typeof trend.percent === "number"
+        ? `${trend.percent > 0 ? "\u2191" : trend.percent < 0 ? "\u2193" : "\u2192"} ${trend.percent} %`
+        : "\u2013";
+    const activeText = active.length
+      ? active
+          .map((item) => {
+            const label = (byKey.get(item.key) || {}).name || item.key;
+            return `<span class="chip">${escapeHtml(label)} \u00B7 ${escapeHtml(
+              String(item.intensity)
+            )}/10</span>`;
+          })
+          .join(" ")
+      : `<span class="muted">${escapeHtml(
+          _t("ui_panel_symptom_none_active", "Aktuell ist kein Symptom aktiv.")
+        )}</span>`;
+    return `<div class="row symptoms">
+        <div class="row-title">${escapeHtml(_t("ui_common_area_symptoms", "Symptome"))}</div>
+        <div class="row-values">
+          <span>${escapeHtml(_t("ui_panel_symptom_load", "Belastung heute"))}: <strong>${escapeHtml(
+            String(toNumber(today.load, 0))
+          )}</strong></span>
+          <span>${escapeHtml(_t("ui_panel_symptom_trend", "7-Tage-Trend"))}: <strong>${escapeHtml(
+            trendText
+          )}</strong></span>
+        </div>
+        <div class="symptom-active">${activeText}</div>
+      </div>`;
+  }
+
+  _symptomInput() {
+    const block = this._symptomsBlock();
+    const catalog = this._symptomCatalog();
+    if (!block || !catalog.length) return "";
+    const scaleMax = toNumber(block.scale_max, 10);
+    const selected = this._symptomDraftKey();
+    const options = catalog
+      .map(
+        (entry) =>
+          `<option value="${escapeHtml(entry.key)}"${
+            entry.key === selected ? " selected" : ""
+          }>${escapeHtml(entry.name || entry.key)}</option>`
+      )
+      .join("");
+    const busy = this._busySymptom === true;
+    return `<div class="row symptom-input">
+        <label class="field">${escapeHtml(_t("ui_panel_symptom_pick", "Symptom"))}
+          <select data-role="symptom-key">${options}</select>
+        </label>
+        <label class="field">${escapeHtml(_t("ui_panel_symptom_intensity", "Intensität"))}
+          <input type="number" inputmode="numeric" min="0" max="${scaleMax}" step="1"
+            data-role="symptom-intensity" value="${escapeHtml(String(this._symptomIntensity || 5))}" />
+        </label>
+        <div class="actions">
+          <button class="btn" data-action="symptom-log"${busy ? " disabled" : ""}>${escapeHtml(
+            _t("ui_panel_symptom_report", "Melden")
+          )}</button>
+          <button class="btn ghost" data-action="symptom-clear"${busy ? " disabled" : ""}>${escapeHtml(
+            _t("ui_panel_symptom_clear", "Beendet")
+          )}</button>
+        </div>
+        ${this._symptomError ? `<div class="msg error">${escapeHtml(this._symptomError)}</div>` : ""}
+      </div>`;
+  }
+
+  async _reportSymptom(intensity, ts) {
+    if (!this._hass || this._busySymptom) return;
+    const block = this._symptomsBlock();
+    const catalog = this._symptomCatalog();
+    const key = this._symptomDraftKey();
+    if (!key || !catalog.some((entry) => entry.key === key)) {
+      this._symptomError = _t("ui_panel_symptom_pick", "Symptom");
+      this._render();
+      return;
+    }
+    const max = toNumber(block && block.scale_max, 10);
+    const value = Number(intensity);
+    if (!Number.isInteger(value) || value < 0 || value > max) {
+      this._symptomError = _t(
+        "ui_panel_val_symptom",
+        "Bitte eine ganze Zahl zwischen 0 und {max} eingeben.",
+        { max }
+      );
+      this._render();
+      return;
+    }
+    let timestamp = ts;
+    if (timestamp === undefined) {
+      const read = this._readEntryTs("symptom-ts");
+      if (!read.ok) {
+        this._symptomError = read.error;
+        this._render();
+        return;
+      }
+      timestamp = read.iso;
+    }
+    this._busySymptom = true;
+    this._symptomError = "";
+    this._render();
+    try {
+      const payload = { symptom: key, intensity: value, person: this._servicePerson() };
+      if (timestamp) payload.ts = String(timestamp);
+      await Promise.resolve(this._hass.callService("health_o_mat", "add_symptom", payload));
+      this._symptomIntensity = 5;
+      await this._loadData(true);
+    } catch (err) {
+      this._symptomError = _errorText(err);
+      this._render();
+    } finally {
+      this._busySymptom = false;
+      this._render();
+    }
+  }
+
   async _reportWellbeing(key, ts) {
     if (!this._hass || this._busyWb) return;
     const status = key == null ? "" : String(key);
@@ -1649,6 +1817,10 @@ class HealthOMatCard extends HTMLElement {
       this._render();
     } finally {
       this._undoBusyKind = "";
+      this._symptomKey = "";
+      this._symptomIntensity = 5;
+      this._symptomError = "";
+      this._busySymptom = false;
       this._render();
     }
   }
@@ -1918,6 +2090,10 @@ class HealthOMatCard extends HTMLElement {
       this._wbScoreDraft = value;
       return;
     }
+    if (role === "symptom-intensity") {
+      this._symptomIntensity = value;
+      return;
+    }
     if (!role.startsWith("bp-")) return;
     if (!this._bpDraft) this._bpDraft = { sys: "", dia: "", pulse: "", note: "" };
     if (role === "bp-sys") this._bpDraft.sys = value;
@@ -1953,7 +2129,11 @@ class HealthOMatCard extends HTMLElement {
       }
     } else if (action === "wellbeing-confirm") {
       this._confirmWellbeing();
-    } else if (action === "undo") {
+    } else if (action === "symptom-log") {
+        this._reportSymptom(toNumber(this._readInput("symptom-intensity"), 5));
+      } else if (action === "symptom-clear") {
+        this._reportSymptom(0);
+      } else if (action === "undo") {
       this._undo(target.getAttribute("data-kind") || "drinks");
     } else if (action === "history-void") {
       this._beginHistoryVoid(
@@ -1982,6 +2162,14 @@ class HealthOMatCard extends HTMLElement {
 
   _onSelectChange(ev) {
     const target = ev.target;
+    if (
+      target &&
+      target.tagName === "SELECT" &&
+      target.getAttribute("data-role") === "symptom-key"
+    ) {
+      this._symptomKey = target.value ? String(target.value) : "";
+      return;
+    }
     if (!target || target.tagName !== "SELECT" || target.getAttribute("data-role") !== "person") {
       return;
     }
@@ -2003,6 +2191,10 @@ class HealthOMatCard extends HTMLElement {
       this._historyBusy = false;
       this._historyConfirm = null;
       this._undoBusyKind = "";
+      this._symptomKey = "";
+      this._symptomIntensity = 5;
+      this._symptomError = "";
+      this._busySymptom = false;
       this._activeEntry = nextEntry;
     }
     // Personenliste NICHT verwerfen: sie ist noch gueltig, das Dropdown bleibt
@@ -2131,6 +2323,12 @@ class HealthOMatCard extends HTMLElement {
     if (areas.wellbeing && flags.show_wellbeing_input) {
       parts.push(this._wellbeingInput());
     }
+    if (areas.symptoms && flags.show_symptoms) {
+      parts.push(this._symptomSummary());
+    }
+    if (areas.symptoms && flags.show_symptom_input) {
+      parts.push(this._symptomInput());
+    }
     if (areas.bp && flags.show_undo) {
       parts.push(this._undoAction("blood_pressure"));
     }
@@ -2145,6 +2343,7 @@ class HealthOMatCard extends HTMLElement {
       if (areas.drink) parts.push(this._historyBlock("drinks"));
       if (areas.bp) parts.push(this._historyBlock("blood_pressure"));
       if (areas.wellbeing) parts.push(this._historyBlock("wellbeing"));
+      if (areas.symptoms) parts.push(this._historyBlock("symptoms"));
     }
     return parts.length
       ? parts.join("")
@@ -3111,6 +3310,7 @@ class HealthOMatCardEditor extends HTMLElement {
       ${this._checkbox("show_blood_pressure", _t("ui_editor_bp_last", "Letzte Blutdruckmessung"))}
       ${this._checkbox("show_blood_pressure_history", _t("ui_editor_bp_chart", "Blutdruck-Verlaufsgraph"))}
       ${this._checkbox("show_wellbeing", _t("ui_editor_wb_last", "Letztes Wohlbefinden"))}
+      ${this._checkbox("show_symptoms", _t("ui_editor_symptoms", "Symptome (Belastung, Trend, aktive)"))}
     </div>`;
   }
 
@@ -3124,6 +3324,7 @@ class HealthOMatCardEditor extends HTMLElement {
       ${this._checkbox("show_blood_pressure_input", _t("ui_editor_bp_input", "Blutdruck eingeben"))}
       ${this._checkbox("show_wellbeing_input", _t("ui_editor_wb_input", "Wohlbefinden melden"))}
       ${this._checkbox("show_wellbeing_numeric", _t("ui_editor_wb_numeric", "Wohlbefinden auch als Zahl (1–10)"))}
+      ${this._checkbox("show_symptom_input", _t("ui_editor_symptom_input", "Symptom melden"))}
       <label class="editor-check">
         <input type="checkbox" data-key="wellbeing_confirm"${this._effectiveWellbeingConfirm() ? " checked" : ""} />
         <span>${escapeHtml(

@@ -31,7 +31,7 @@ import {
   personSlug,
   messageHtml,
   t,
-} from "./health-o-mat-panel-base.js?v=0.22.1";
+} from "./health-o-mat-panel-base.js?v=0.24.0";
 
 /* ---- Settings view ------------------------------------------------------- */
 
@@ -150,6 +150,12 @@ function settingsForm(panel, settings, entryId, loadError) {
         <label class="check">
           <input type="checkbox" data-field="area-wellbeing"${areas.wellbeing ? " checked" : ""} />
           <span>${escapeHtml(t("ui_common_area_wellbeing", "Wohlbefinden"))}</span>
+        </label>
+        <label class="check">
+          <input type="checkbox" data-field="area-symptoms"${
+            areas.symptoms ? " checked" : ""
+          } />
+          <span>${escapeHtml(t("ui_common_area_symptoms", "Symptome"))}</span>
         </label>
         <label class="check">
           <input type="checkbox" data-field="area-labs"${areas.labs ? " checked" : ""} />
@@ -433,6 +439,40 @@ export function labCustomAltRowHtml(index, vocabulary, placeholder) {
  * The editor state for custom markers lives in `panel._labCustomDraft[entryId]`
  * (same working-copy pattern as `panel._quickDraft`); collected back into the
  * settings payload by the entry module. */
+/* Eigene Symptome: Liste + Hinzufügen-Formular (REQ-HOM-136). */
+function symptomCustomList(settings) {
+  const custom = Array.isArray(settings && settings.symptom_custom)
+    ? settings.symptom_custom
+    : [];
+  if (!custom.length) {
+    return `<div class="muted">${escapeHtml(
+      t("ui_admin_symptom_custom_empty", "Noch keine eigenen Symptome.")
+    )}</div>`;
+  }
+  const rows = custom
+    .map(
+      (entry) => `<tr>
+          <td>${escapeHtml(entry.name || "")}</td>
+          <td>${escapeHtml(entry.icon || "")}</td>
+          <td>${escapeHtml(entry.key || "")}</td>
+          <td><button class="btn ghost" type="button" data-action="symptom-custom-remove"
+            data-key="${escapeHtml(entry.key || "")}">${escapeHtml(
+              t("ui_common_delete", "Löschen")
+            )}</button></td>
+        </tr>`
+    )
+    .join("");
+  return `<table class="data-table">
+      <thead><tr>
+        <th>${escapeHtml(t("ui_admin_lab_custom_name", "Name"))}</th>
+        <th>${escapeHtml(t("ui_admin_symptom_custom_icon", "Icon"))}</th>
+        <th>Key</th>
+        <th></th>
+      </tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+}
+
 export function labSettingsSection(panel, settings, entryId) {
   const s = settings || {};
   const catalog = s.lab_catalog || { categories: [], markers: {} };
@@ -661,6 +701,56 @@ export function labSettingsSection(panel, settings, entryId) {
           )}</span>
         </label>
       </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">${escapeHtml(t("ui_common_area_symptoms", "Symptome"))}</div>
+      <div class="settings-grid">
+        <label class="field">${escapeHtml(
+          t("ui_admin_symptom_active_hours", "Symptom gilt als aktiv für (Stunden)")
+        )}
+          <input type="number" min="1" max="72" step="1"
+            data-field="symptom-active-hours"
+            value="${attrValue(
+              s.symptom_active_hours == null ? 12 : s.symptom_active_hours
+            )}" />
+        </label>
+      </div>
+      <div class="muted">${escapeHtml(
+        t(
+          "ui_admin_symptom_active_hours_hint",
+          "Ein Symptom ohne neuen Eintrag ist nach dieser Zeit automatisch nicht mehr aktiv (1–72 Stunden). Der explizite „Beendet“-Eintrag beendet es immer sofort."
+        )
+      )}</div>
+      <div class="settings-grid">
+        <label class="check">
+          <input type="checkbox" data-field="symptom-hide-panel-disclaimer"${
+            s.symptom_hide_panel_disclaimer === true ? " checked" : ""
+          } />
+          <span>${escapeHtml(
+            t("ui_admin_symptom_hide_disclaimer", "Medizin-Hinweis im Symptom-Tab ausblenden")
+          )}</span>
+        </label>
+      </div>
+      <div class="card-title">${escapeHtml(
+        t("ui_admin_symptom_custom", "Eigene Symptome")
+      )}</div>
+      <div class="muted">${escapeHtml(
+        t("ui_admin_symptom_custom_hint", "Name und optionales Icon eigener Symptome.")
+      )}</div>
+      <div class="settings-grid">
+        <label class="field">${escapeHtml(t("ui_admin_lab_custom_name", "Name"))}
+          <input type="text" data-field="symptom-custom-name" autocomplete="off" />
+        </label>
+        <label class="field">${escapeHtml(t("ui_admin_symptom_custom_icon", "Icon"))}
+          <input type="text" data-field="symptom-custom-icon" autocomplete="off"
+            placeholder="mdi:circle-outline" />
+        </label>
+        <button class="btn ghost" type="button" data-action="symptom-custom-add">${escapeHtml(
+          t("ui_common_add", "Hinzufügen")
+        )}</button>
+      </div>
+      ${symptomCustomList(s)}
     </div>
 
     <div class="card">

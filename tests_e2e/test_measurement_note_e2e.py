@@ -212,11 +212,27 @@ def _fill_and_save(
     )
 
 
+def _wait_state_available(base_url: str, token: str, entity_id: str) -> None:
+    """Wait until a registered entity is actually in HA's state machine.
+
+    A registry row appears before the platform has added the entity to the
+    state machine. A service call in that window warns "Referenced entities …
+    are missing or not currently available" and silently writes nothing, so
+    every write through a freshly created person has to bridge it.
+    """
+    wait_for(
+        lambda: _state(base_url, token, entity_id),
+        lambda value: value is not None,
+        f"the entity {entity_id} to be available in the state machine",
+    )
+
+
 def _set_pending_note(
     base_url: str, token: str, entity_ids: dict[str, str], entry_id: str, note: str
 ) -> None:
     """Write the pending note through the entity and wait until it is served."""
     note_id = entity_ids[f"{entry_id}_{NOTE_KEY}"]
+    _wait_state_available(base_url, token, note_id)
     _call_service(base_url, token, "text", "set_value", {"entity_id": note_id, "value": note})
     wait_for(
         lambda: _state(base_url, token, note_id),
@@ -293,6 +309,7 @@ def test_req_hom_010_note_visible_in_entity_after_set_value(hass_base_url, hass_
     entry_id = str(person["entry_id"])
     try:
         entry = _note_registry_entry(hass_base_url, hass_bearer_token, entry_id)
+        _wait_state_available(hass_base_url, hass_bearer_token, entry["entity_id"])
         _call_service(
             hass_base_url,
             hass_bearer_token,

@@ -75,6 +75,8 @@ def test_async_set_value_falls_back_to_default_lexicon_without_options():
 
 _ENTRY_ID = "test-entry-1"
 _FREETEXT_ID = "test-entry-1_text_freetext"
+# REQ-HOM-136: Symptom-Freitext.
+_SYMPTOM_TEXT_ID = "test-entry-1_text_symptom_freetext"
 
 
 def _text_setup(options: dict) -> set[str]:
@@ -99,17 +101,20 @@ def _text_setup(options: dict) -> set[str]:
 
 def test_text_setup_old_entry_without_options_has_drink_area():
     """[REQ-HOM-009] Alt-Entry ohne areas-Option = Getränke + BP aktiv."""
-    assert _text_setup({}) == {_FREETEXT_ID, _NOTE_ID}
+    assert _text_setup({}) == {_FREETEXT_ID, _NOTE_ID, _SYMPTOM_TEXT_ID}
 
 
 def test_text_setup_drink_disabled_creates_no_freetext_entity():
     """[REQ-HOM-009] drink AUS → kein Freitext-Entity (BP bleibt aktiv)."""
-    assert _text_setup({"areas": {"drink": False}}) == {_NOTE_ID}
+    assert _text_setup({"areas": {"drink": False}}) == {_NOTE_ID, _SYMPTOM_TEXT_ID}
 
 
 def test_text_setup_only_drink_when_bp_and_wellbeing_disabled():
     """[REQ-HOM-009] bp + wellbeing AUS ändert nichts (Text ist Drink-only)."""
-    assert _text_setup({"areas": {"bp": False, "wellbeing": False}}) == {_FREETEXT_ID}
+    assert _text_setup({"areas": {"bp": False, "wellbeing": False}}) == {
+        _FREETEXT_ID,
+        _SYMPTOM_TEXT_ID,
+    }
 
 
 def test_text_unique_ids_stable_across_area_toggle():
@@ -118,8 +123,8 @@ def test_text_unique_ids_stable_across_area_toggle():
     off_ids = _text_setup({"areas": {"drink": False}})
     on_again_ids = _text_setup({"areas": {"drink": True}})
 
-    assert on_ids == {_FREETEXT_ID, _NOTE_ID}
-    assert off_ids == {_NOTE_ID}
+    assert on_ids == {_FREETEXT_ID, _NOTE_ID, _SYMPTOM_TEXT_ID}
+    assert off_ids == {_NOTE_ID, _SYMPTOM_TEXT_ID}
     assert on_again_ids == on_ids
 
 
@@ -145,12 +150,12 @@ def _note_entity(options: dict | None = None):
 
 def test_measurement_note_entity_created_when_bp_active():
     """[REQ-HOM-010] BP aktiv → Freitext + Mess-Notiz."""
-    assert _text_setup({}) == {_FREETEXT_ID, _NOTE_ID}
+    assert _text_setup({}) == {_FREETEXT_ID, _NOTE_ID, _SYMPTOM_TEXT_ID}
 
 
 def test_measurement_note_entity_absent_when_bp_disabled():
     """[REQ-HOM-010] bp AUS → nur Freitext-Entity."""
-    assert _text_setup({"areas": {"bp": False}}) == {_FREETEXT_ID}
+    assert _text_setup({"areas": {"bp": False}}) == {_FREETEXT_ID, _SYMPTOM_TEXT_ID}
 
 
 def test_measurement_note_unique_id_is_stable():
@@ -213,3 +218,58 @@ def test_measurement_note_has_translation_key_and_no_name_literal():
     assert entity.has_entity_name is True
     assert "_attr_name" not in cls.__dict__
     assert "name" not in cls.__dict__
+
+
+# --- REQ-HOM-136: Symptom-Freitext ------------------------------------------
+
+
+def _symptom_text(options: dict | None = None):
+    entry = MagicMock()
+    entry.entry_id = "e1"
+    entry.options = options or {}
+    store = MagicMock()
+    store.add_symptom = AsyncMock()
+    entity = text_module.SymptomFreeTextEntity(MagicMock(), entry, store)
+    entity.hass = MagicMock()
+    entity.async_write_ha_state = MagicMock()
+    return entity, store
+
+
+def test_req_hom_136_symptom_freetext_books_parsed_entry():
+    """[REQ-HOM-136] Freitext parst und bucht Symptom + Intensität + Notiz."""
+    entity, store = _symptom_text()
+
+    _run(entity.async_set_value("Kopfschmerzen 7 links"))
+
+    store.add_symptom.assert_awaited_once()
+    args, kwargs = store.add_symptom.call_args
+    assert args[2] == "headache"
+    assert args[3] == 7
+    assert kwargs["note"] == "links"
+    assert kwargs["src"] == "freetext"
+    assert entity.native_value == ""
+    entity.async_write_ha_state.assert_called_once()
+
+
+def test_req_hom_136_symptom_freetext_error_writes_nothing():
+    """[REQ-HOM-136] Unbekanntes Symptom → Fehler, kein Schreibzugriff."""
+    import pytest
+    from homeassistant.exceptions import HomeAssistantError
+
+    entity, store = _symptom_text()
+
+    with pytest.raises(HomeAssistantError):
+        _run(entity.async_set_value("Kaffeetasse 3"))
+
+    store.add_symptom.assert_not_awaited()
+
+
+def test_req_hom_136_symptom_freetext_uses_custom_symptoms():
+    """[REQ-HOM-136] Eigene Symptome sind über den Freitext erreichbar."""
+    entity, store = _symptom_text(options={"symptom_custom": [{"name": "Tinnitus"}]})
+
+    _run(entity.async_set_value("Tinnitus 3"))
+
+    args, _kwargs = store.add_symptom.call_args
+    assert args[2] == "tinnitus"
+    assert args[3] == 3

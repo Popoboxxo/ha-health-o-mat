@@ -60,3 +60,10 @@ sync.log
 # artifacts/: lokale Scratch-Kopie der E2E-Belege — die committete Fassung
 # liegt unter docs/e2e-2026-10-19-wellbeing-score/.
 artifacts/
+
+# E2E export artifacts: `health_o_mat.backup`/`export_csv` write into HA's
+# /config/health_o_mat_export, which is host-bound to docker/ha_config_e2e/.
+# They are runtime output of a test run (the backup even contains every
+# person of the instance), never source — a plain `git add -A` must not
+# pick them up.
+docker/ha_config_e2e/health_o_mat_export/

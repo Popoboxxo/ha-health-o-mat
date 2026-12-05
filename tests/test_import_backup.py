@@ -416,6 +416,7 @@ def test_build_backup_document_shape():
             "readings": {"total": 0, "active": 0, "voided": 0},
             "wellbeing": {"total": 0, "active": 0, "voided": 0},
             "lab_readings": {"total": 0, "active": 0, "voided": 0},
+            "symptom_entries": {"total": 0, "active": 0, "voided": 0},
         }
     }
     assert document["entries"] == raw["entries"]
@@ -448,6 +449,7 @@ def test_build_backup_document_counts_voided_separately():
         "readings": {"total": 2, "active": 1, "voided": 1},
         "wellbeing": {"total": 2, "active": 1, "voided": 1},
         "lab_readings": {"total": 0, "active": 0, "voided": 0},
+        "symptom_entries": {"total": 0, "active": 0, "voided": 0},
     }
 
 
@@ -512,6 +514,7 @@ def test_async_backup_writes_all_persons(tmp_path, monkeypatch):
     assert document["version"] == 3
     assert document["schema"] == const_module.STORE_SCHEMA_VERSION
     assert document["lab_options"] == {}
+    assert document["symptom_options"] == {}
     assert set(document["entries"]) == {"e1", "e2"}
     assert document["persons"] == {"e1": "Max", "e2": "Caro"}
     assert document["counts"]["e1"]["drinks"] == {"total": 1, "active": 1, "voided": 0}
@@ -1788,7 +1791,9 @@ def test_export_csv_response_contract_lists_all_files_and_total_rows(tmp_path):
     assert result["dataset"] == "all"
     assert result["rows"] == 3
     assert result["filename"] == result["filenames"][0]
-    assert len(result["filenames"]) == 3
+    # Getränke + Blutdruck + Symptome + Laborwerte (das Symptom-CSV ist leer,
+    # wird aber wie die übrigen Datensätze geschrieben).
+    assert len(result["filenames"]) == 4
     assert all(os.sep not in name for name in result["filenames"])
 
 
@@ -2163,3 +2168,152 @@ def test_req_hom_134_legacy_backup_without_default_units_stays_readable():
 
     assert doc["lab_options"] == lab_options
     assert "lab_default_units" not in doc["lab_options"]["e1"]
+
+
+# --- REQ-HOM-136: Symptome in Export und Backup -----------------------------
+
+
+def _symptom_export_hass(tmp_path: Path) -> MagicMock:
+    hass = MagicMock()
+    hass.config.path = MagicMock(return_value=str(tmp_path))
+    hass.async_add_executor_job = AsyncMock(side_effect=lambda fn: fn())
+    hass.services.async_call = AsyncMock()
+    hass.config_entries.async_entries.return_value = []
+    return hass
+
+
+def test_req_hom_136_export_writes_symptoms_csv(tmp_path):
+    """[REQ-HOM-136] Der Export schreibt ein Symptom-CSV mit Kopfzeile + Zeile."""
+    exporter_module = _load("exporter")
+    store = _fresh_store()
+    _run(store.set_person("e1", "Caro"))
+    _run(
+        store.add_symptom(
+            "e1",
+            "2026-12-05T08:00:00+01:00",
+            "headache",
+            7,
+            note="links",
+            src="panel",
+        )
+    )
+    hass = _symptom_export_hass(tmp_path)
+
+    result = _run(exporter_module.async_export_csv(hass, store, _call({"dataset": "symptoms"})))
+
+    assert result["dataset"] == "symptoms"
+    assert result["rows"] == 1
+    path = tmp_path / result["filename"]
+    content = path.read_text(encoding="utf-8-sig")
+    assert content.splitlines()[0].startswith("zeitstempel;person;symptom;intensitaet")
+    assert ";headache;7;links;" in content
+
+
+def test_req_hom_136_export_all_includes_symptoms_file(tmp_path):
+    """[REQ-HOM-136] `dataset=all` enthält die Symptom-Datei."""
+    exporter_module = _load("exporter")
+    store = _fresh_store()
+    _run(store.set_person("e1", "Caro"))
+    _run(store.add_symptom("e1", "2026-12-05T08:00:00+01:00", "nausea", 4))
+    hass = _symptom_export_hass(tmp_path)
+
+    result = _run(exporter_module.async_export_csv(hass, store, _call({"dataset": "all"})))
+
+    assert any("symptoms" in name for name in result["filenames"])
+    assert result["rows"] == 1
+
+
+def test_req_hom_136_backup_counts_and_options_include_symptoms():
+    """[REQ-HOM-136] Backup zählt Symptome und sichert die Symptom-Optionen."""
+    store = _fresh_store()
+    _run(store.set_person("e1", "Caro"))
+    _run(store.add_symptom("e1", "2026-12-05T08:00:00+01:00", "headache", 7))
+    symptom_id = store.entry("e1")["symptom_entries"][0]["id"]
+    _run(store.void_symptom("e1", symptom_id))
+
+    document = backup.build_backup_document(
+        store.raw_data(),
+        datetime(2026, 12, 5, 12, 0, 0),
+        symptom_options={
+            "e1": {
+                "symptom_custom": [{"name": "Tinnitus"}],
+                "symptom_active_hours": 24,
+                "symptom_hide_panel_disclaimer": True,
+            }
+        },
+    )
+
+    assert document["counts"]["e1"]["symptom_entries"] == {
+        "total": 1,
+        "active": 0,
+        "voided": 1,
+    }
+    assert document["symptom_options"]["e1"]["symptom_active_hours"] == 24
+    assert document["symptom_options"]["e1"]["symptom_custom"] == [{"name": "Tinnitus"}]
+
+
+# --- REQ-HOM-136 (Audit): Symptom-CSV wird als Symptom erkannt ---------------
+
+
+_SYMPTOM_CSV = (
+    "zeitstempel;person;symptom;intensitaet;notiz;erfasst_am;voided_at;void_reason\n"
+    "2026-12-05T08:00:00+01:00;Caro;headache;7;links;2026-12-05T08:01:00+01:00;;\n"
+)
+
+
+def test_req_hom_136_import_detects_symptoms_header():
+    """[REQ-HOM-136] Die Symptom-Kopfzeile routet auf `symptoms`, nicht auf BD."""
+    assert importer.parse_csv_text(_SYMPTOM_CSV)[1] == "symptoms"
+
+
+def test_req_hom_136_import_plans_symptom_rows():
+    """[REQ-HOM-136] `plan_import` übernimmt Symptome mit aufgelöstem Key."""
+    plan = importer.plan_import(_SYMPTOM_CSV, "symptoms")
+
+    assert plan.rejected == 0, plan.errors
+    assert plan.imported == 1
+    assert plan.symptom_entries[0]["symptom_key"] == "headache"
+    assert plan.symptom_entries[0]["intensity"] == 7
+    assert plan.symptom_entries[0]["note"] == "links"
+    assert plan.symptom_entries[0]["src"] == "import"
+
+
+def test_req_hom_136_import_rejects_unknown_symptom_and_bad_intensity():
+    """[REQ-HOM-136] Unbekanntes Symptom / Intensität außerhalb 0–10 → rejected."""
+    unknown = _SYMPTOM_CSV.replace(";headache;", ";gibtsnicht;")
+    plan = importer.plan_import(unknown, "symptoms")
+    assert plan.rejected == 1
+    assert plan.imported == 0
+
+    too_high = _SYMPTOM_CSV.replace(";headache;7;", ";headache;11;")
+    plan = importer.plan_import(too_high, "symptoms")
+    assert plan.rejected == 1
+    assert plan.imported == 0
+
+
+def test_req_hom_136_import_skips_duplicate_symptom():
+    """[REQ-HOM-136] Ein bereits vorhandener Eintrag wird übersprungen."""
+    existing = [
+        {
+            "ts": "2026-12-05T08:00:00+01:00",
+            "symptom_key": "headache",
+            "intensity": 7,
+        }
+    ]
+    plan = importer.plan_import(_SYMPTOM_CSV, "symptoms", existing_symptom_entries=existing)
+
+    assert plan.skipped == 1
+    assert plan.imported == 0
+
+
+def test_req_hom_136_backup_archive_counts_include_symptoms():
+    """[REQ-HOM-136] Archivzähler kennen Symptome (gemeinsame Retention)."""
+    archive = {
+        "entries": {
+            "e1": {"symptom_entries": [{"symptom_key": "headache", "intensity": 7}]},
+        }
+    }
+
+    counts = backup._archive_counts(archive)
+
+    assert counts["e1"]["symptom_entries"] == {"total": 1, "active": 1, "voided": 0}

@@ -59,6 +59,7 @@ from .const import (
     OPTION_LAB_HIDE_PANEL_DISCLAIMER,
     OPTION_LAB_REF_OVERRIDES,
     OPTION_LAB_RETENTION_MONTHS,
+    OPTION_SYMPTOM_CUSTOM,
     STORE_SCHEMA_VERSION,
 )
 
@@ -104,6 +105,9 @@ _LAB_OPTION_KEYS = frozenset(
         OPTION_LAB_DEFAULT_UNITS,
         OPTION_LAB_HIDE_PANEL_DISCLAIMER,
         OPTION_LAB_RETENTION_MONTHS,
+        # Eigene Symptome tragen frei wählbare Namen (potenziell Diagnosen) —
+        # deshalb ebenfalls count-only (REQ-HOM-136).
+        OPTION_SYMPTOM_CUSTOM,
     }
 )
 
@@ -376,6 +380,7 @@ def _counters(store_entry: Mapping[str, Any]) -> dict[str, int]:
     drinks_total, drinks_voided = _split_count(store_entry.get("drinks"))
     readings_total, readings_voided = _split_count(store_entry.get("readings"))
     wellbeing_total, wellbeing_voided = _wellbeing_counts(store_entry)
+    symptom_total, symptom_voided = _split_count(store_entry.get("symptom_entries"))
     return {
         "drinks": drinks_total,
         "drinks_active": drinks_total - drinks_voided,
@@ -387,6 +392,10 @@ def _counters(store_entry: Mapping[str, Any]) -> dict[str, int]:
         "wellbeing_entries": wellbeing_total,
         "wellbeing_active": wellbeing_total - wellbeing_voided,
         "wellbeing_voided": wellbeing_voided,
+        # Symptome (REQ-HOM-136): nur Zähler, keine Keys/Notizen.
+        "symptom_entries": symptom_total,
+        "symptom_active": symptom_total - symptom_voided,
+        "symptom_voided": symptom_voided,
         "audit_events": _count(store_entry.get("audit_log")),
     }
 

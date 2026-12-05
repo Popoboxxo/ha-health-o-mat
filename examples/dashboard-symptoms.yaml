@@ -1,0 +1,107 @@
+# Symptom-Dashboard (REQ-HOM-136)
+#
+# Kopieren nach "dashboard" -> Raw-Editor. Personennamen (`health_o_mat_caro_…`)
+# durch den eigenen Slug ersetzen.
+#
+# Kernidee: Symptom-Belastung gegen die uebrigen Themen derselben Person
+# stellen. Alle Sensoren sind `measurement` und laufen damit in die
+# HA-Langzeitstatistik — 14 Tage, 30 Tage oder Monate ohne Zusatzcode.
+#
+# Hinweise:
+# - Aktive Symptome laufen automatisch aus (`symptom_active_hours`, Default 12 h).
+#   Ein expliziter "Beendet"-Klick wirkt sofort.
+# - Die Kachel "Belastung heute" ist eine Summe von Intensitaetspunkten — kein
+#   medizinischer Score. Vergleiche nur innerhalb derselben Person.
+# - Symptome werden gezaehlt, nicht bewertet. Keine medizinische Beratung.
+
+title: Gesundheit
+views:
+  - title: Symptome
+    path: symptome
+    icon: mdi:clipboard-pulse-outline
+    cards:
+      - type: markdown
+        content: >
+          **Symptome werden gezählt, nicht bewertet.** Keine medizinische
+          Beratung.
+
+      - type: entities
+        title: Gesamtleiste
+        entities:
+          - entity: sensor.health_o_mat_caro_symptom_load_today
+            name: Belastung heute
+          - entity: sensor.health_o_mat_caro_symptom_trend
+            name: 7-Tage-Trend
+          - entity: sensor.health_o_mat_caro_active_symptoms
+            name: Aktive Symptome
+          - entity: sensor.health_o_mat_caro_symptom_frequency
+            name: Episoden (30 Tage)
+          - entity: sensor.health_o_mat_caro_last_symptom
+            name: Letztes Symptom
+
+      # Korrelation: Symptom-Last vs. Trinken vs. Wohlbefinden
+      - type: history-graph
+        title: Symptome ↔ Trinken ↔ Wohlbefinden (14 Tage)
+        hours_to_show: 336
+        entities:
+          - entity: sensor.health_o_mat_caro_symptom_load_today
+            name: Symptom-Belastung
+          - entity: sensor.health_o_mat_caro_drinks_today
+            name: Getrunken
+          - entity: sensor.health_o_mat_caro_wellbeing_score
+            name: Wohlbefinden
+
+      # Korrelation: Symptome vs. Koffein
+      - type: history-graph
+        title: Symptome ↔ Koffein (14 Tage)
+        hours_to_show: 336
+        entities:
+          - entity: sensor.health_o_mat_caro_symptom_load_today
+            name: Symptom-Belastung
+          - entity: sensor.health_o_mat_caro_caffeine_today
+            name: Koffein
+
+      # Wochenmittel statt Tagesrauschen
+      - type: statistics-graph
+        title: Wochenmittel der Symptom-Belastung
+        chart_type: line
+        period: week
+        days_to_show: 90
+        stat_types:
+          - mean
+        entities:
+          - sensor.health_o_mat_caro_symptom_load_today
+
+      # Korrelation: Blutdruck vs. aktive Symptome
+      - type: history-graph
+        title: Blutdruck ↔ aktive Symptome (14 Tage)
+        hours_to_show: 336
+        entities:
+          - entity: sensor.health_o_mat_caro_blood_pressure_systolic
+            name: Systolisch
+          - entity: sensor.health_o_mat_caro_active_symptoms
+            name: Aktive Symptome
+
+      # Eingabe ohne Panel: Picker + Intensität + Buttons
+      - type: entities
+        title: Schnell-Eingabe
+        entities:
+          - entity: select.health_o_mat_caro_symptom
+            name: Symptom
+          - entity: number.health_o_mat_caro_symptom_intensity
+            name: Intensität
+          - entity: button.health_o_mat_caro_log_symptom
+            name: Melden
+          - entity: button.health_o_mat_caro_symptom_ended
+            name: Beendet
+          - entity: text.health_o_mat_caro_log_symptom_free_text
+            name: Freitext („Kopfschmerzen 7")
+
+      - type: custom:health-o-mat-card
+        entry_id: caro
+        show_symptoms: true
+        show_symptom_input: true
+        # Optional: nur bestimmte Symptome in der Karte
+        # symptoms:
+        #   - headache
+        #   - nausea

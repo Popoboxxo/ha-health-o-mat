@@ -1695,3 +1695,224 @@ def test_req_hom_134_restore_ignores_lab_default_units(tmp_path, monkeypatch):
     hass.config_entries.async_update_entry.assert_not_called()
     listener.assert_not_called()
     assert target_entry.options["lab_default_units"] == {"creatinine": "µmol/L"}
+
+
+# --- REQ-HOM-136: Symptome im Restore ---------------------------------------
+
+
+def _symptom(ts: str, key: str = "headache", intensity: int = 7, **extra) -> dict:
+    record = {
+        "id": f"s-{ts}-{key}",
+        "ts": ts,
+        "symptom_key": key,
+        "intensity": intensity,
+        "note": None,
+        "src": "panel",
+        "created_at": ts,
+        "voided_at": None,
+        "voided_by": None,
+        "void_reason": None,
+    }
+    record.update(extra)
+    return record
+
+
+def test_req_hom_136_restore_plan_accepts_symptoms_dataset():
+    """[REQ-HOM-136] `symptoms` ist ein vollwertiger Restore-Datensatz."""
+    assert "symptoms" in restore.DATASETS
+    assert restore.DATASET_LIST["symptoms"] == "symptom_entries"
+
+    document = {
+        "format": backup_module.BACKUP_FORMAT,
+        "version": backup_module.BACKUP_VERSION,
+        "schema": 6,
+        "persons": {"e1": "Caro"},
+        "entries": {
+            "e1": {"person": "Caro", "symptom_entries": [_symptom("2026-12-05T08:00:00Z")]}
+        },
+    }
+
+    plan = restore.plan_restore(
+        document,
+        {"e1": {"person": "Caro"}},
+        mode="merge",
+        datasets=["symptoms"],
+        person_map={"e1": "e1"},
+        current_symptom_custom={},
+    )
+
+    assert plan.errors == []
+    assert plan.counts["e1"]["symptoms"]["added"] == 1
+    assert plan.target_entries["e1"]["symptom_entries"][0]["symptom_key"] == "headache"
+
+
+def test_req_hom_136_restore_merges_custom_symptoms_from_backup():
+    """[REQ-HOM-136] Eigene Symptome werden beim Restore mitgebracht (Merge)."""
+    document = {
+        "format": backup_module.BACKUP_FORMAT,
+        "version": backup_module.BACKUP_VERSION,
+        "schema": 6,
+        "persons": {"e1": "Caro"},
+        "entries": {
+            "e1": {
+                "person": "Caro",
+                "symptom_entries": [_symptom("2026-12-05T08:00:00Z", "tinnitus")],
+            }
+        },
+        "symptom_options": {"e1": {"symptom_custom": [{"name": "Tinnitus"}]}},
+    }
+
+    plan = restore.plan_restore(
+        document,
+        {"e1": {"person": "Caro"}},
+        mode="merge",
+        datasets=["symptoms"],
+        person_map={"e1": "e1"},
+        symptom_options=document["symptom_options"],
+        current_symptom_custom={},
+    )
+
+    assert plan.errors == []
+    assert [item["key"] for item in plan.symptom_custom_by_target["e1"]] == ["tinnitus"]
+
+
+def test_req_hom_136_restore_dedupes_identical_symptoms():
+    """[REQ-HOM-136] Derselbe Eintrag wird beim Merge nicht dupliziert."""
+    existing = {"e1": {"person": "Caro", "symptom_entries": [_symptom("2026-12-05T08:00:00Z")]}}
+    document = {
+        "format": backup_module.BACKUP_FORMAT,
+        "version": backup_module.BACKUP_VERSION,
+        "schema": 6,
+        "persons": {"e1": "Caro"},
+        "entries": {
+            "e1": {"person": "Caro", "symptom_entries": [_symptom("2026-12-05T08:00:00Z")]}
+        },
+    }
+
+    plan = restore.plan_restore(
+        document, existing, mode="merge", datasets=["symptoms"], current_symptom_custom={}
+    )
+
+    assert plan.counts["e1"]["symptoms"]["skipped"] == 1
+    assert len(plan.target_entries["e1"]["symptom_entries"]) == 1
+
+
+def test_req_hom_136_restore_replace_clears_symptom_scope():
+    """[REQ-HOM-136] Replace ersetzt die Symptome im Zeitfenster."""
+    existing = {
+        "e1": {
+            "person": "Caro",
+            "symptom_entries": [_symptom("2026-12-04T08:00:00Z", "pain", 5)],
+        }
+    }
+    document = {
+        "format": backup_module.BACKUP_FORMAT,
+        "version": backup_module.BACKUP_VERSION,
+        "schema": 6,
+        "persons": {"e1": "Caro"},
+        "entries": {
+            "e1": {"person": "Caro", "symptom_entries": [_symptom("2026-12-05T08:00:00Z")]}
+        },
+    }
+
+    plan = restore.plan_restore(
+        document,
+        existing,
+        mode="replace",
+        datasets=["symptoms"],
+        from_ts="2026-12-05T00:00:00Z",
+        current_symptom_custom={},
+    )
+
+    kept = plan.target_entries["e1"]["symptom_entries"]
+    assert [item["symptom_key"] for item in kept] == ["pain", "headache"]
+
+
+def test_req_hom_136_persons_filter_ignores_foreign_ambiguous_entries():
+    """A `persons` filter must not fail on persons outside the selection.
+
+    Regression (live E2E, shared instance): a backup accumulated several
+    persons with the same slug. Even with `persons: ["Caro"]` the plan failed,
+    because the filter was applied AFTER resolving every source entry and the
+    ambiguous foreign person produced an error.
+    """
+
+    def _entry(slug: str) -> dict:
+        return {"person": slug, "symptom_entries": [_symptom("2026-12-05T08:00:00Z")]}
+
+    document = {
+        "format": backup_module.BACKUP_FORMAT,
+        "version": backup_module.BACKUP_VERSION,
+        "schema": 6,
+        "persons": {"src-a": "Caro", "src-b": "Dup", "src-c": "Dup"},
+        "entries": {"src-a": _entry("Caro"), "src-b": _entry("Dup"), "src-c": _entry("Dup")},
+    }
+    # Target knows Caro once, "Dup" TWICE (ambiguous) -> must not matter here.
+    current = {
+        "t-caro": {"person": "Caro"},
+        "t-dup-1": {"person": "Dup"},
+        "t-dup-2": {"person": "Dup"},
+    }
+
+    plan = restore.plan_restore(
+        document,
+        current,
+        mode="merge",
+        datasets=["symptoms"],
+        persons=["Caro"],
+        current_symptom_custom={},
+    )
+
+    assert plan.errors == [], plan.errors
+    assert plan.counts["t-caro"]["symptoms"]["added"] == 1
+
+
+def test_req_hom_136_persons_filter_still_reports_unknown_selection():
+    """Selecting a person that is not in the backup stays an error."""
+    document = {
+        "format": backup_module.BACKUP_FORMAT,
+        "version": backup_module.BACKUP_VERSION,
+        "schema": 6,
+        "persons": {"src-a": "Caro"},
+        "entries": {"src-a": {"person": "Caro", "symptom_entries": []}},
+    }
+
+    plan = restore.plan_restore(
+        document,
+        {"t-caro": {"person": "Caro"}},
+        mode="merge",
+        datasets=["symptoms"],
+        persons=["Niemand"],
+        current_symptom_custom={},
+    )
+
+    assert any("Unbekannte Person im Filter" in err for err in plan.errors), plan.errors
+
+
+def test_req_hom_136_persons_filter_accepts_explicit_person_map_target():
+    """Ein person_map-Ziel im Filter muss die Quelle mit auswählen."""
+
+    def _entry(slug: str) -> dict:
+        return {"person": slug, "symptom_entries": [_symptom("2026-12-05T08:00:00Z")]}
+
+    document = {
+        "format": backup_module.BACKUP_FORMAT,
+        "version": backup_module.BACKUP_VERSION,
+        "schema": 6,
+        "persons": {"src-alias": "Altname"},
+        "entries": {"src-alias": _entry("Altname")},
+    }
+    current = {"t-caro": {"person": "Caro"}}
+
+    plan = restore.plan_restore(
+        document,
+        current,
+        mode="merge",
+        datasets=["symptoms"],
+        persons=["t-caro"],
+        person_map={"src-alias": "t-caro"},
+        current_symptom_custom={},
+    )
+
+    assert plan.errors == [], plan.errors
+    assert plan.counts["t-caro"]["symptoms"]["added"] == 1

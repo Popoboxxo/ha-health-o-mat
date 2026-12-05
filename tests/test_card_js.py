@@ -299,6 +299,8 @@ _CARD_SHOW_KEYS = (
     "show_blood_pressure_input",
     "show_wellbeing_input",
     "show_wellbeing_numeric",
+    "show_symptoms",
+    "show_symptom_input",
     "show_undo",
 )
 
@@ -333,7 +335,8 @@ def test_card_show_flag_list_covers_exactly_the_nine_schema_keys():
 
     keys = re.findall(r'"([a-z_]+)"', match.group(1))
     assert keys == list(_CARD_SHOW_KEYS), f"Schema-Schalter weichen ab: {keys}"
-    assert len(keys) == len(set(keys)) == 11
+    # 13 Schalter (11 bestehende + Symptome/Symptom-Eingabe, REQ-HOM-136).
+    assert len(keys) == len(set(keys)) == 13
 
 
 def test_card_body_gates_every_block_with_its_flag_and_the_area():
@@ -775,6 +778,7 @@ def test_card_editor_renders_all_nine_flags_in_two_groups():
         "show_blood_pressure",
         "show_blood_pressure_history",
         "show_wellbeing",
+        "show_symptoms",
     ):
         assert f'_checkbox("{key}"' in display, f"Anzeige-Schalter {key} fehlt im Editor"
     for key in (
@@ -783,12 +787,13 @@ def test_card_editor_renders_all_nine_flags_in_two_groups():
         "show_blood_pressure_input",
         "show_wellbeing_input",
         "show_wellbeing_numeric",
+        "show_symptom_input",
         "show_undo",
     ):
         assert f'_checkbox("{key}"' in inputs, f"Eingabe-Schalter {key} fehlt im Editor"
-    # Elf Aufrufe (plus die Methodendefinition selbst) — keine Duplikate.
-    assert editor.count("_checkbox(") == 12
-    assert len(re.findall(r'this\._checkbox\("show_', editor)) == 11
+    # Dreizehn Aufrufe (plus die Methodendefinition selbst) — keine Duplikate.
+    assert editor.count("_checkbox(") == 14
+    assert len(re.findall(r'this\._checkbox\("show_', editor)) == 13
 
 
 def test_card_editor_loads_drinks_and_renders_selection_and_amounts():
@@ -3507,3 +3512,58 @@ def test_req_hom_134_labs_card_text_matches_translation_files(tmp_path):
     master = _common_strings("strings.json")
     for key in keys:
         assert out["en"][key] == master[key], f"strings.json:{key} weicht ab"
+
+
+# --- REQ-HOM-136: Symptom-Flags ---------------------------------------------
+
+
+def test_req_hom_136_card_symptom_flags_and_area_gate():
+    """[REQ-HOM-136] Symptom-Blöcke hängen an Flag UND Integrations-Bereich."""
+    text = _card_source()
+    body = _js_method_block(text, "_body")
+
+    assert "areas.symptoms && flags.show_symptoms" in body
+    assert "areas.symptoms && flags.show_symptom_input" in body
+    assert 'this._historyBlock("symptoms")' in body
+    for key in ("show_symptoms", "show_symptom_input"):
+        assert f'"{key}"' in text
+
+
+def test_req_hom_136_card_symptom_input_sends_service_and_zero_clears():
+    """[REQ-HOM-136] „Melden" ruft add_symptom; „Beendet" sendet Intensität 0."""
+    text = _card_source()
+    report = _js_method_block(text, "_reportSymptom")
+    clicks = _js_method_block(text, "_onCardClick")
+
+    assert '"add_symptom"' in report
+    assert 'action === "symptom-log"' in clicks
+    assert 'action === "symptom-clear"' in clicks
+    assert "this._reportSymptom(0)" in clicks
+
+
+def test_req_hom_136_card_respects_symptom_filter():
+    """[REQ-HOM-136] `symptoms`-Filter begrenzt den Katalog der Karte."""
+    text = _card_source()
+    catalog = _js_method_block(text, "_symptomCatalog")
+
+    assert "configNorm().symptoms" in catalog
+    assert "filter.includes(entry.key)" in catalog
+
+
+def test_req_hom_136_card_areas_include_symptoms():
+    """[REQ-HOM-136] `_areas()` kennt `symptoms` — sonst rendert der Block nie."""
+    text = _card_source()
+    areas = _js_method_block(text, "_areas")
+
+    assert "symptoms" in areas, (
+        "ohne `symptoms` in der `base`-Map bleibt areas.symptoms undefined und "
+        "der Symptom-Block wird nie gerendert"
+    )
+
+
+def test_req_hom_136_card_css_defines_symptom_classes():
+    """[REQ-HOM-136] Die Symptom-Markup-Klassen sind im Karten-CSS definiert."""
+    text = _card_source()
+
+    for selector in (".chip", ".row-values", ".symptom-active", ".row .muted"):
+        assert selector in text, f"{selector} fehlt im Karten-CSS"

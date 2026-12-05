@@ -73,20 +73,20 @@ import {
   setUiTranslator,
   setUiErrorTranslator,
   setUiLanguage,
-} from "./health-o-mat-panel-base.js?v=0.22.1";
+} from "./health-o-mat-panel-base.js?v=0.24.0";
 import {
   loadUiTranslations,
   t as uiTranslate,
   tError as uiErrorTranslate,
   currentLanguage as uiCurrentLanguage,
-} from "./health-o-mat-i18n.js?v=0.22.1";
+} from "./health-o-mat-i18n.js?v=0.24.0";
 import {
   renderOverview,
   renderDetail,
   handleLabReportChange,
   refreshLabEntryUnit,
   syncLabUnitCustomField,
-} from "./health-o-mat-panel-views.js?v=0.22.1";
+} from "./health-o-mat-panel-views.js?v=0.24.0";
 import {
   renderSettings,
   settingsStatusHtml,
@@ -95,10 +95,10 @@ import {
   collectRestorePayload,
   labCustomAltRowHtml,
   LAB_CUSTOM_ALT_MAX,
-} from "./health-o-mat-panel-admin.js?v=0.22.1";
+} from "./health-o-mat-panel-admin.js?v=0.24.0";
 
 const PANEL_TAG = "health-o-mat-panel";
-const PANEL_VERSION = "0.22.1";
+const PANEL_VERSION = "0.24.0";
 
 /* Single translation source: the i18n module owns the cache, the base module
  * owns the `t()` used by every renderer. Injecting once at module load keeps
@@ -147,6 +147,7 @@ class HealthOMatPanel extends HTMLElement {
     this._settingsErrors = {}; // entry_id -> load error text
     this._quickDraft = []; // working copy of the 4 quick-drink slots
     this._labCustomDraft = {}; // entry_id -> working copy of custom lab markers
+    this._symptomCustomDraft = {}; // entry_id -> working copy of custom symptoms
     this._labCustomAltRows = {}; // entry_id -> number of alt-unit rows in the form
     this._labReportDraft = {}; // entry_id -> working copy of a lab report dialog
     this._labReportOpen = {}; // entry_id -> report dialog stays open across re-renders
@@ -692,6 +693,12 @@ class HealthOMatPanel extends HTMLElement {
     if (!data) return false;
     if (kind === "drinks") return !data.undo || data.undo.drink !== false;
     if (kind === "blood_pressure") return !data.undo || data.undo.blood_pressure !== false;
+    if (kind === "symptoms") {
+      const block = data.symptoms;
+      if (!block) return false;
+      if (Array.isArray(block.history) && block.history.length) return true;
+      return Array.isArray(block.active) && block.active.length > 0;
+    }
     return !!(data.wellbeing && (data.wellbeing.at || data.wellbeing.key));
   }
 
@@ -946,6 +953,7 @@ class HealthOMatPanel extends HTMLElement {
         if (this._settingsEntry === entryId) this._syncQuickDrafts(res);
         // Custom lab markers re-seed from the authoritative server list.
         delete this._labCustomDraft[entryId];
+        delete this._symptomCustomDraft[entryId];
         delete this._labCustomAltRows[entryId];
       } else {
         this._settingsErrors[entryId] = t(
@@ -1147,6 +1155,27 @@ class HealthOMatPanel extends HTMLElement {
         })
       );
     }
+    /* Fehlt das Feld im DOM (Admin-Abschnitt nicht gerendert), gilt der
+     * geladene Wert — ein fehlendes Feld darf nie ein Validierungsfehler sein. */
+    const currentSettings = this._settings[this._settingsEntry] || {};
+    const symptomHoursRaw = this._readField("symptom-active-hours", "");
+    const symptomHours =
+      symptomHoursRaw === ""
+        ? intOrNull(String(currentSettings.symptom_active_hours ?? 12))
+        : intOrNull(symptomHoursRaw);
+    if (
+      symptomHours === null ||
+      symptomHours < L.symptomHoursMin ||
+      symptomHours > L.symptomHoursMax
+    ) {
+      errors.push(
+        t(
+          "ui_panel_val_symptom_hours",
+          "Symptom-Aktivitätsfenster: ganze Zahl zwischen {min} und {max} Stunden.",
+          { min: L.symptomHoursMin, max: L.symptomHoursMax }
+        )
+      );
+    }
     const auditLimit = intOrNull(this._readField("audit_limit", ""));
     if (auditLimit === null || auditLimit < L.auditMin || auditLimit > L.auditMax) {
       errors.push(
@@ -1262,6 +1291,21 @@ class HealthOMatPanel extends HTMLElement {
     );
     const labHidePanelDisclaimer = !!(hideDisclaimerEl && hideDisclaimerEl.checked);
 
+    // Symptome (REQ-HOM-136): Aktivitätsfenster + Disclaimer-Schalter.
+    const symptomActiveHoursRaw = this._readField("symptom-active-hours", "");
+    const symptomActiveHours =
+      symptomActiveHoursRaw === ""
+        ? intOrNull(String(currentSettings.symptom_active_hours ?? 12))
+        : intOrNull(symptomActiveHoursRaw);
+    const symptomHideEl = this.shadowRoot.querySelector(
+      '[data-field="symptom-hide-panel-disclaimer"]'
+    );
+    const symptomHideDisclaimer = !!(symptomHideEl && symptomHideEl.checked);
+    const symptomCustom =
+      this._symptomCustomDraft[this._settingsEntry] ||
+      labSettings.symptom_custom ||
+      [];
+
     const labCustomMarkers = (
       this._labCustomDraft[this._settingsEntry] ||
       labSettings.lab_custom_markers ||
@@ -1315,6 +1359,9 @@ class HealthOMatPanel extends HTMLElement {
         lab_custom_markers: labCustomMarkers,
         lab_default_units: labDefaultUnits,
         lab_hide_panel_disclaimer: labHidePanelDisclaimer,
+        symptom_active_hours: symptomActiveHours,
+        symptom_hide_panel_disclaimer: symptomHideDisclaimer,
+        symptom_custom: symptomCustom,
       },
     };
   }
@@ -1387,6 +1434,25 @@ class HealthOMatPanel extends HTMLElement {
     if (!!current.lab_hide_panel_disclaimer !== payload.lab_hide_panel_disclaimer) {
       out.lab_hide_panel_disclaimer = payload.lab_hide_panel_disclaimer;
     }
+    // Fehlt der Wert im geladenen Stand (Altserver/Test-Fixture), gilt der
+    // Default 12 — ein unverändertes Feld darf nie gesendet werden.
+    if (
+      !sameNum(
+        payload.symptom_active_hours,
+        current.symptom_active_hours == null ? 12 : current.symptom_active_hours
+      )
+    ) {
+      out.symptom_active_hours = payload.symptom_active_hours;
+    }
+    if (!!current.symptom_hide_panel_disclaimer !== payload.symptom_hide_panel_disclaimer) {
+      out.symptom_hide_panel_disclaimer = payload.symptom_hide_panel_disclaimer;
+    }
+    if (
+      JSON.stringify(current.symptom_custom || []) !==
+      JSON.stringify(payload.symptom_custom || [])
+    ) {
+      out.symptom_custom = payload.symptom_custom;
+    }
     return out;
   }
 
@@ -1423,6 +1489,7 @@ class HealthOMatPanel extends HTMLElement {
       }
       this._syncQuickDrafts(this._settings[entryId]);
       delete this._labCustomDraft[entryId];
+      delete this._symptomCustomDraft[entryId];
       delete this._labCustomAltRows[entryId];
       await this._reloadPersons();
       this._settingsBusy = false;
@@ -2218,6 +2285,36 @@ class HealthOMatPanel extends HTMLElement {
         case "qd-remove":
           this._removeQuickSlot(toNumber(el.getAttribute("data-index"), -1));
           break;
+        case "symptom-custom-add": {
+          const entryId = this._settingsEntry;
+          if (!entryId) break;
+          const name = String(this._readField("symptom-custom-name", "") || "").trim();
+          if (!name) break;
+          const icon = String(this._readField("symptom-custom-icon", "") || "").trim();
+          const symptom = { name };
+          if (icon) symptom.icon = icon;
+          const list =
+            this._symptomCustomDraft[entryId] ||
+            (this._settings[entryId] || {}).symptom_custom ||
+            [];
+          this._symptomCustomDraft[entryId] = list.concat([symptom]);
+          this._render();
+          break;
+        }
+        case "symptom-custom-remove": {
+          const entryId = this._settingsEntry;
+          if (!entryId) break;
+          const key = String(el.getAttribute("data-key") || "");
+          const list =
+            this._symptomCustomDraft[entryId] ||
+            (this._settings[entryId] || {}).symptom_custom ||
+            [];
+          this._symptomCustomDraft[entryId] = list.filter(
+            (item) => String((item && item.key) || "") !== key
+          );
+          this._render();
+          break;
+        }
         case "lab-custom-add": {
           const entryId = this._settingsEntry;
           if (!entryId) break;
@@ -2412,6 +2509,15 @@ class HealthOMatPanel extends HTMLElement {
         case "wb-confirm":
           this._confirmWellbeing();
           break;
+        case "symptom-clear":
+        case "symptom-clear-picked":
+          this._clearSymptom(
+            this._selectedEntry,
+            el.getAttribute("data-key") ||
+              (this.shadowRoot.querySelector('[data-field="symptom-key"]') || {}).value ||
+              ""
+          );
+          break;
         default:
           break;
       }
@@ -2481,6 +2587,12 @@ class HealthOMatPanel extends HTMLElement {
     } else if (kind === "bp") {
       ev.preventDefault();
       this._submitBp();
+    } else if (kind === "symptom") {
+      ev.preventDefault();
+      this._submitSymptom();
+    } else if (kind === "symptom-freetext") {
+      ev.preventDefault();
+      this._submitSymptomFreeText();
     } else if (kind === "wellbeing") {
       ev.preventDefault();
       this._submitWellbeing();
@@ -2531,6 +2643,163 @@ class HealthOMatPanel extends HTMLElement {
       return;
     }
     this._saveMeasurement(this._selectedEntry, sys, dia, pulse, note, ts.iso);
+  }
+
+  /* ---- Symptome (REQ-HOM-136) -------------------------------------- */
+
+  _symptomsOf(entryId) {
+    const data = this._data[entryId];
+    return (data && data.symptoms) || null;
+  }
+
+  _symptomPickerValue(entryId) {
+    const block = this._symptomsOf(entryId);
+    const catalog = Array.isArray(block && block.catalog) ? block.catalog : [];
+    if (!catalog.length) return "";
+    const staged = this._symptomKeyByEntry && this._symptomKeyByEntry[entryId];
+    if (staged && catalog.some((entry) => entry.key === staged)) return staged;
+    return catalog[0].key;
+  }
+
+  _symptomDraftIntensity(entryId, scaleMax) {
+    const select = this.shadowRoot
+      ? this.shadowRoot.querySelector('[data-field="symptom-intensity"]')
+      : null;
+    if (select && select.value != null && String(select.value).trim() !== "") {
+      const parsed = toNumber(String(select.value).trim(), NaN);
+      if (Number.isFinite(parsed)) return Math.max(0, Math.min(parsed, scaleMax));
+    }
+    return Math.min(5, scaleMax);
+  }
+
+  _symptomLabel(entryId, symptomKey) {
+    const block = this._symptomsOf(entryId);
+    const catalog = Array.isArray(block && block.catalog) ? block.catalog : [];
+    const match = catalog.find((entry) => entry.key === symptomKey);
+    return (match && match.name) || symptomKey || "";
+  }
+
+  async _addSymptom(entryId, symptomKey, intensity, note, ts) {
+    if (!entryId || this._busy) return;
+    this._busy = true;
+    this._actionError = null;
+    this._formError = null;
+    this._render();
+    try {
+      const message = {
+        type: WS.addSymptom,
+        entry_id: entryId,
+        symptom: symptomKey,
+        intensity: Number(intensity) || 0,
+      };
+      if (note) message.note = note;
+      if (ts) message.ts = ts;
+      await this._ws(message);
+      await this._reloadEntry(entryId);
+      await this._refreshHistory(entryId, ["symptoms"]);
+    } catch (err) {
+      this._actionError = errMsg(err);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  async _clearSymptom(entryId, symptomKey) {
+    const key =
+      symptomKey || (this._symptomsOf(entryId) && this._symptomPickerValue(entryId));
+    if (!key) {
+      this._actionError = t("ui_panel_symptom_pick", "Symptom");
+      this._render();
+      return;
+    }
+    await this._addSymptom(entryId, key, 0, "", "");
+  }
+
+  async _undoSymptom(entryId) {
+    if (!entryId || this._busy) return;
+    this._busy = true;
+    this._actionError = null;
+    this._render();
+    try {
+      await this._ws({ type: WS.undoSymptom, entry_id: entryId });
+      await this._reloadEntry(entryId);
+      await this._refreshHistory(entryId, ["symptoms"]);
+    } catch (err) {
+      this._actionError = errMsg(err);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  _submitSymptom() {
+    const symptomEl = this.shadowRoot.querySelector('[data-field="symptom-key"]');
+    const intensityEl = this.shadowRoot.querySelector('[data-field="symptom-intensity"]');
+    const noteEl = this.shadowRoot.querySelector('[data-field="symptom-note"]');
+    const block = this._symptomsOf(this._selectedEntry);
+    const scaleMax = toNumber(block && block.scale_max, 10);
+    const symptomKey = symptomEl && symptomEl.value ? String(symptomEl.value) : "";
+    if (!symptomKey) {
+      this._formError = t("ui_panel_symptom_pick", "Symptom");
+      this._render();
+      return;
+    }
+    const raw = intensityEl && intensityEl.value != null ? String(intensityEl.value).trim() : "";
+    const intensity = Number(raw);
+    if (!/^\d+$/.test(raw) || !Number.isInteger(intensity) || intensity < 0 || intensity > scaleMax) {
+      this._formError = t(
+        "ui_panel_val_symptom",
+        "Bitte eine ganze Zahl zwischen 0 und {max} eingeben.",
+        { max: scaleMax }
+      );
+      this._render();
+      return;
+    }
+    const note = noteEl && noteEl.value ? String(noteEl.value).trim() : "";
+    const ts = this._readEntryTs("symptom-ts");
+    if (!ts.ok) {
+      this._formError = ts.error;
+      this._render();
+      return;
+    }
+    this._addSymptom(this._selectedEntry, symptomKey, intensity, note, ts.iso);
+  }
+
+  async _submitSymptomFreeText() {
+    /* Server parst den Freitext (eine Grammatik, `symptom_parser`); das Panel
+     * schickt den Rohtext und zeigt den gelieferten Fehlercode an. */
+    const input = this.shadowRoot.querySelector('[data-field="symptom-text"]');
+    const raw = input && input.value != null ? String(input.value).trim() : "";
+    if (!raw) {
+      this._formError = t("ui_panel_symptom_pick", "Symptom");
+      this._render();
+      return;
+    }
+    const ts = this._readEntryTs("symptom-ts");
+    if (!ts.ok) {
+      this._formError = ts.error;
+      this._render();
+      return;
+    }
+    const entryId = this._selectedEntry;
+    if (!entryId || this._busy) return;
+    this._busy = true;
+    this._formError = null;
+    this._actionError = null;
+    this._render();
+    try {
+      const message = { type: WS.addSymptomText, entry_id: entryId, text: raw };
+      if (ts.iso) message.ts = ts.iso;
+      await this._ws(message);
+      await this._reloadEntry(entryId);
+      await this._refreshHistory(entryId, ["symptoms"]);
+    } catch (err) {
+      this._formError = errMsg(err);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
   }
 
   _submitWellbeing() {

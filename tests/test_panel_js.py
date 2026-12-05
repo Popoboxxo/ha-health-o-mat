@@ -2700,12 +2700,14 @@ def test_req_hom_115_panel_history_flow(tmp_path):
     )
 
     opened = out["opened"]
+    # Trinken, Blutdruck, Wohlbefinden und Symptome (REQ-HOM-136) — vier Ziele.
     assert sorted(opened["types"]) == [
         "health_o_mat/list_history",
         "health_o_mat/list_history",
         "health_o_mat/list_history",
-    ], "beim Öffnen werden nicht alle drei Verläufe geladen"
-    assert opened["includes"] == [False, False, False], "Default ist nicht 'nur aktive'"
+        "health_o_mat/list_history",
+    ], "beim Öffnen werden nicht alle Verläufe geladen"
+    assert opened["includes"] == [False, False, False, False], "Default ist nicht 'nur aktive'"
     assert opened["drinks"] == 1 and opened["loaded"] is True
     assert opened["canUndoDrinks"] is True
 
@@ -3727,9 +3729,10 @@ def test_req_hom_122_panel_admin_reads_labs_area_checkbox(tmp_path):
         "drink": True,
         "bp": False,
         "wellbeing": True,
+        "symptoms": True,
         "labs": False,
     }, "die `area-labs`-Checkbox landet nicht im Settings-Payload"
-    # Alt-Payloads/aeltere DOM-Staende ohne die vierte Checkbox: Flaeche aktiv.
+    # Alt-Payloads/aeltere DOM-Staende ohne eine Checkbox: Flaeche aktiv.
     assert out["legacy"]["labs"] is True, (
         "eine fehlende Checkbox darf die Labor-Flaeche nicht deaktivieren"
     )
@@ -4979,3 +4982,244 @@ def test_refresh_debounce_is_bounded():
     assert 300 <= int(match.group(1)) <= 500, (
         f"Refresh-Debounce {match.group(1)} ms bündelt Schreibbursts nicht"
     )
+
+
+# --- REQ-HOM-136: Symptom-Tab ------------------------------------------------
+
+_NODE_SYMPTOM_RUNNER = """import { pathToFileURL } from "node:url";
+
+const mod = await import(pathToFileURL(process.argv[2]).href);
+const spec = JSON.parse(process.argv[3]);
+
+const entryId = spec.entry_id;
+const panel = {
+  _selectedEntry: entryId,
+  _persons: [{ entry_id: entryId, display_name: "Alex" }],
+  _data: { [entryId]: spec.data },
+  _entryErrors: {},
+  _tab: "symptoms",
+  _actionError: "",
+  _busy: false,
+  _formError: "",
+  _history: {},
+  _historyFilter: {},
+  _historyConfirm: null,
+  _historyStatus: null,
+  _historyBusy: false,
+  _canUndo: () => false,
+  _isWarning: () => false,
+  _liveValue: (data, key, fallback) => fallback,
+  _liveNumber: (data, key, fallback) => fallback,
+  _symptomPickerValue: () => "headache",
+  _symptomDraftIntensity: () => 5,
+  _symptomLabel: (entryId, key) => key,
+};
+const html = mod.symptomsTab(panel, spec.data, entryId);
+process.stdout.write(JSON.stringify({ html }));
+"""
+
+
+def _symptom_panel_data(**overrides) -> dict:
+    data = json.loads(json.dumps(_PANEL_STALE_SNAPSHOT))
+    data["areas"] = {
+        "drink": True,
+        "bp": True,
+        "wellbeing": True,
+        "symptoms": True,
+        "labs": True,
+    }
+    data["symptoms"] = {
+        "scale_min": 0,
+        "scale_max": 10,
+        "active_window_hours": 12,
+        "catalog": [
+            {"key": "headache", "name": "Kopfschmerz", "icon": "mdi:head", "is_custom": False},
+            {"key": "nausea", "name": "Übelkeit", "icon": "mdi:stomach", "is_custom": False},
+        ],
+        "today": {"load": 12, "episodes": 2, "max_intensity": 7, "by_symptom": {"headache": 7}},
+        "trend": {"percent": -18.5, "avg_recent": 1.7, "avg_previous": 2.1},
+        "active": [
+            {
+                "key": "headache",
+                "intensity": 7,
+                "since": "2026-10-15T08:00:00",
+                "note": "links",
+                "expires_at": "2026-10-15T20:00:00",
+            }
+        ],
+        "frequency": {"headache": {"episodes": 3, "days": 2}},
+        "history": [],
+        "hide_disclaimer": False,
+    }
+    data.update(overrides)
+    return data
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node nicht verfügbar")
+def test_req_hom_136_panel_symptom_tab_renders_totals_and_active_list(tmp_path):
+    """[REQ-HOM-136] Gesamtleiste, aktive Liste (inkl. „aktiv bis") und Häufigkeit."""
+    views_copy = _prepare_views_copy(tmp_path)
+    data = _symptom_panel_data()
+
+    html = json.loads(
+        _run_node(
+            tmp_path,
+            _NODE_SYMPTOM_RUNNER,
+            [
+                str(views_copy),
+                json.dumps({"entry_id": "entry-1", "data": data}),
+            ],
+            "runner_panel_symptoms",
+        )
+    )["html"]
+
+    assert "Belastung heute" in html
+    assert ">12<" in html, "Tagesbelastung fehlt in der Kachelzeile"
+    assert "7-Tage-Trend" in html
+    assert "\u2193 -18.5 %" in html, "Trend-Pfeil/Richtung fehlt"
+    assert "Aktive Symptome" in html
+    assert "aktiv bis" in html, "Auslauf-Zeitpunkt fehlt"
+    assert "Daten 30 Tage" not in html
+    assert "Häufigkeit (30 Tage)" in html
+    assert "Kopfschmerz" in html
+    assert 'data-action="symptom-clear"' in html
+    assert "Keine medizinische Beratung" in html
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node nicht verfügbar")
+def test_req_hom_136_panel_symptom_tab_handles_empty_state(tmp_path):
+    """[REQ-HOM-136] Leerer Bestand: Hinweis statt leerer Kacheln."""
+    views_copy = _prepare_views_copy(tmp_path)
+    data = _symptom_panel_data()
+    data["symptoms"] = {
+        "scale_min": 0,
+        "scale_max": 10,
+        "active_window_hours": 12,
+        "catalog": [],
+        "today": {"load": 0, "episodes": 0, "max_intensity": 0, "by_symptom": {}},
+        "trend": None,
+        "active": [],
+        "frequency": {},
+        "history": [],
+        "hide_disclaimer": False,
+    }
+
+    html = json.loads(
+        _run_node(
+            tmp_path,
+            _NODE_SYMPTOM_RUNNER,
+            [str(views_copy), json.dumps({"entry_id": "entry-1", "data": data})],
+            "runner_panel_symptoms_empty",
+        )
+    )["html"]
+
+    assert "Noch kein Symptom erfasst." in html
+    assert "symptom-clear" not in html
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node nicht verfügbar")
+def test_req_hom_136_panel_symptom_tab_can_hide_disclaimer(tmp_path):
+    """[REQ-HOM-136] Der Disclaimer-Schalter blendet den Hinweis aus."""
+    views_copy = _prepare_views_copy(tmp_path)
+    data = _symptom_panel_data()
+    data["symptoms"]["hide_disclaimer"] = True
+
+    html = json.loads(
+        _run_node(
+            tmp_path,
+            _NODE_SYMPTOM_RUNNER,
+            [str(views_copy), json.dumps({"entry_id": "entry-1", "data": data})],
+            "runner_panel_symptoms_hidden",
+        )
+    )["html"]
+
+    assert "Keine medizinische Beratung" not in html
+
+
+def test_req_hom_136_panel_tabs_place_symptoms_between_wellbeing_and_labs():
+    """[REQ-HOM-136] Tab-Reihenfolge: Symptome nach Wohlbefinden, vor Laborwerten."""
+    base = (_WWW_DIR / "health-o-mat-panel-base.js").read_text(encoding="utf-8")
+
+    assert '"symptoms", "labs"]' in base
+    wellbeing = base.index('key: "wellbeing"')
+    symptoms = base.index('key: "symptoms"')
+    labs = base.index('key: "labs"')
+    assert wellbeing < symptoms < labs
+
+
+def test_req_hom_136_panel_admin_renders_symptom_settings():
+    """[REQ-HOM-136] Admin-Maske: Bereichs-Toggle, Stundenfeld, Custom-Editor."""
+    admin = (_WWW_DIR / "health-o-mat-panel-admin.js").read_text(encoding="utf-8")
+
+    assert 'data-field="area-symptoms"' in admin
+    assert 'data-field="symptom-active-hours"' in admin
+    assert 'data-field="symptom-hide-panel-disclaimer"' in admin
+    assert 'data-field="symptom-custom-name"' in admin
+    assert 'data-action="symptom-custom-add"' in admin
+    assert 'data-action="symptom-custom-remove"' in admin
+
+
+def test_req_hom_136_panel_can_undo_symptoms_from_history_or_active():
+    """[REQ-HOM-136] `_canUndo` kennt Symptome (kein Fallthrough auf Wohlbefinden)."""
+    panel = (_WWW_DIR / "health-o-mat-panel.js").read_text(encoding="utf-8")
+
+    assert 'kind === "symptoms"' in panel
+    assert "block.history" in panel
+    assert "block.active" in panel
+
+
+def test_req_hom_136_panel_css_defines_symptom_classes():
+    """[REQ-HOM-136] Die neuen Symptom-Klassen sind im Panel-CSS definiert."""
+    base = (_WWW_DIR / "health-o-mat-panel-base.js").read_text(encoding="utf-8")
+
+    for selector in (".kpi-row", ".kpi-value", ".kpi-label", ".data-table", ".disclaimer"):
+        assert selector in base, f"{selector} fehlt im Panel-CSS"
+
+
+def test_req_hom_136_panel_symptom_tab_renders_freetext_form():
+    """[REQ-HOM-136] Der Symptom-Tab hat ein Freitextfeld (Server parst)."""
+    views = (_WWW_DIR / "health-o-mat-panel-views.js").read_text(encoding="utf-8")
+    tab = _js_function_block(views, "symptomsTab")
+
+    assert 'data-form="symptom-freetext"' in tab
+    assert 'data-field="symptom-text"' in tab
+    assert "ui_panel_symptom_freetext_placeholder" in tab
+
+
+def test_req_hom_136_panel_freetext_uses_server_parser():
+    """[REQ-HOM-136] Kein zweiter Parser im Frontend — der Server parst."""
+    panel = (_WWW_DIR / "health-o-mat-panel.js").read_text(encoding="utf-8")
+
+    # `_js_method_block` does not know the `async` modifier, so slice manually.
+    start = panel.index("async _submitSymptomFreeText()")
+    boundary = panel.find("\n  _submitWellbeing()", start)
+    assert boundary != -1, "Methodengrenze nicht gefunden"
+    method = panel[start:boundary]
+
+    assert "WS.addSymptomText" in method
+    # No client-side symptom grammar: the raw text goes to the server verbatim.
+    assert "parseDrinkText" not in method
+    assert 'data-field="symptom-text"' in method
+
+
+def test_every_used_ws_command_is_exported():
+    """Guard: jedes `WS.<key>`, das ein Modul benutzt, existiert auch.
+
+    Regression (REQ-HOM-136, live E2E): der Symptom-Tab rendert, aber
+    `WS.addSymptom`/`WS.addSymptomText`/`WS.undoSymptom` fehlten im
+    `WS`-Objekt. Das Panel sendete damit `type: undefined`, der Aufruf schlug
+    fehl und es wurde NICHTS geschrieben — Markup-Tests konnten das nicht
+    sehen, weil sie nur den gerenderten HTML-String prüfen.
+    """
+    base = _panel_base_source()
+    block = re.search(r"export const WS = \{(.*?)\n\};", base, re.S)
+    assert block, "WS-Objekt nicht gefunden"
+    defined = set(re.findall(r"^\s*([A-Za-z0-9_]+)\s*:", block.group(1), re.M))
+
+    used: set[str] = set()
+    for module in _WWW_DIR.glob("*.js"):
+        text = module.read_text(encoding="utf-8")
+        used |= set(re.findall(r"\bWS\.([A-Za-z0-9_]+)\b", text))
+
+    missing = sorted(used - defined)
+    assert not missing, f"WS-Kommandos ohne Definition: {missing}"

@@ -7,7 +7,14 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from . import areas, logic
-from .const import DEFAULT_QUICK_DRINKS, DOMAIN
+from .const import (
+    DEFAULT_QUICK_DRINKS,
+    DOMAIN,
+    OPTION_SYMPTOM_CUSTOM,
+    SYMPTOM_DEFAULT_INTENSITY,
+    SYMPTOM_INTENSITY_MAX,
+    SYMPTOM_INTENSITY_MIN,
+)
 from .entity import HealthOMatEntity, signal_refresh
 
 
@@ -35,6 +42,9 @@ async def async_setup_entry(hass, entry, async_add_entities) -> None:
 
         for status in WELLBEING_STATES:
             entities.append(WellbeingButton(coord, entry, store, status))
+    if active[areas.AREA_SYMPTOMS]:
+        entities.append(SymptomLogButton(coord, entry, store))
+        entities.append(SymptomClearButton(coord, entry, store))
     async_add_entities(entities)
 
 
@@ -192,3 +202,61 @@ def build_wellbeing_buttons(hass, entry, store):
 
     coord = hass.data[DOMAIN][entry.entry_id]["coordinator"]
     return [WellbeingButton(coord, entry, store, status) for status in WELLBEING_STATES]
+
+
+class HealthOMatSymptomButton(HealthOMatButton):
+    """Basis für die Symptom-Schnell-Eingabe (REQ-HOM-136)."""
+
+    def _symptoms(self) -> dict:
+        return logic.effective_symptoms(self._entry.options.get(OPTION_SYMPTOM_CUSTOM))
+
+    def _picker_key(self) -> str:
+        return logic.symptom_picker_key(self._store.inputs(self._entry.entry_id), self._symptoms())
+
+    def _draft_intensity(self, default: int = SYMPTOM_DEFAULT_INTENSITY) -> int:
+        raw = self._store.inputs(self._entry.entry_id).get("symptom_intensity")
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            return default
+        return max(SYMPTOM_INTENSITY_MIN, min(value, SYMPTOM_INTENSITY_MAX))
+
+    async def _report(self, intensity: int) -> None:
+        symptom_key = self._picker_key()
+        if not symptom_key:
+            raise HomeAssistantError("Kein Symptom ausgewählt")
+        await self._store.add_symptom(
+            self._entry.entry_id,
+            dt_util.now().isoformat(),
+            symptom_key,
+            intensity,
+            src="button",
+            audit_limit=logic.audit_limit_from_options(self._entry.options),
+        )
+        signal_refresh(self.hass, self._entry.entry_id)
+
+
+class SymptomLogButton(HealthOMatSymptomButton):
+    """Meldet das gewählte Symptom mit der Entwurfs-Intensität."""
+
+    _attr_translation_key = "symptom_log"
+    _attr_icon = "mdi:clipboard-plus-outline"
+
+    def __init__(self, coordinator, entry, store) -> None:
+        super().__init__(coordinator, entry, store, "button_symptom_log")
+
+    async def async_press(self) -> None:
+        await self._report(self._draft_intensity())
+
+
+class SymptomClearButton(HealthOMatSymptomButton):
+    """Beendet das gewählte Symptom explizit (Intensität 0)."""
+
+    _attr_translation_key = "symptom_clear"
+    _attr_icon = "mdi:clipboard-check-outline"
+
+    def __init__(self, coordinator, entry, store) -> None:
+        super().__init__(coordinator, entry, store, "button_symptom_clear")
+
+    async def async_press(self) -> None:
+        await self._report(SYMPTOM_INTENSITY_MIN)

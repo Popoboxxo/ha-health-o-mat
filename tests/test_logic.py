@@ -2678,3 +2678,248 @@ def test_req_hom_134_effective_lab_markers_carry_alt_units_map():
         "µg/L",
         "pmol/L",
     ]
+
+
+# --- REQ-HOM-136: Symptome ---------------------------------------------------
+
+_SYMPTOMS_CUSTOM = [
+    {"name": "Tinnitus", "icon": "mdi:ear-hearing"},
+    {"name": "Kopfschmerz", "icon": "mdi:head"},
+]
+
+
+def test_req_hom_136_symptom_catalog_keys_are_stable_slugs():
+    """[REQ-HOM-136] Katalog: 16 stabile Snake-Case-Keys ohne Duplikate."""
+    keys = [entry["key"] for entry in const.SYMPTOMS]
+    assert len(keys) == 16
+    assert len(set(keys)) == 16
+    assert all(re.fullmatch(r"[a-z0-9_]+", key) for key in keys)
+    assert all(entry["name_de"] and entry["name_en"] for entry in const.SYMPTOMS)
+
+
+def test_req_hom_136_symptom_intensity_bounds_match_scale():
+    """[REQ-HOM-136] Intensitätsskala 0–10, Default in der Skalenmitte."""
+    assert const.SYMPTOM_INTENSITY_MIN == 0
+    assert const.SYMPTOM_INTENSITY_MAX == 10
+    assert const.SYMPTOM_DEFAULT_INTENSITY == 5
+    assert const.MIN_SYMPTOM_ACTIVE_HOURS == 1
+    assert const.MAX_SYMPTOM_ACTIVE_HOURS == 72
+
+
+def test_req_hom_136_normalize_symptom_custom_slug_and_collisions():
+    """[REQ-HOM-136] Slugs, Kollisionen (auch gegen Katalog) und `previous`."""
+    normalized = logic.normalize_symptom_custom(_SYMPTOMS_CUSTOM, previous=None)
+
+    assert [item["key"] for item in normalized] == ["tinnitus", "kopfschmerz"]
+    assert normalized[0]["icon"] == "mdi:ear-hearing"
+    # Ein Katalog-Key darf nie von einem Custom-Symptom überschrieben werden.
+    effective = logic.effective_symptoms([{"name": "Pain"}])
+    assert effective["pain"]["is_custom"] is False
+    assert effective["pain_2"]["is_custom"] is True
+
+
+def test_req_hom_136_normalize_symptom_custom_inherits_stored_key():
+    """[REQ-HOM-136] Ohne `key` erbt ein Eintrag seinen gespeicherten Key."""
+    previous = [{"key": "tinnitus", "name": "Tinnitus", "icon": "mdi:ear-hearing"}]
+    normalized = logic.normalize_symptom_custom([{"name": "Tinnitus"}], previous=previous)
+
+    assert normalized[0]["key"] == "tinnitus"
+
+
+def test_req_hom_136_normalize_symptom_custom_skips_broken_entries():
+    """[REQ-HOM-136] Kaputte Einträge fallen weg, kein Crash."""
+    normalized = logic.normalize_symptom_custom(
+        [{"name": ""}, "x", {"icon": "mdi:x"}, {"name": "  "}]
+    )
+    assert normalized == []
+
+
+def test_req_hom_136_resolve_symptom_accepts_key_name_and_alias():
+    """[REQ-HOM-136] Auflösung über Key, deutschen Namen, Plural-Alias, Englisch."""
+    assert logic.resolve_symptom("headache")[0] == "headache"
+    assert logic.resolve_symptom("Kopfschmerz")[0] == "headache"
+    assert logic.resolve_symptom("Kopfschmerzen")[0] == "headache"
+    assert logic.resolve_symptom("Headache")[0] == "headache"
+    assert logic.resolve_symptom("tinnitus", _SYMPTOMS_CUSTOM)[0] == "tinnitus"
+    assert logic.resolve_symptom("gibt es nicht", _SYMPTOMS_CUSTOM) is None
+
+
+def test_req_hom_136_symptom_day_load_counts_only_positive_intensity():
+    """[REQ-HOM-136] Tagesbelastung: Summe der Intensitäten, 0 zählt nicht."""
+    now = datetime(2026, 12, 5, 12, 0, tzinfo=_BERLIN)
+    entries = [
+        {"ts": now.replace(hour=8).isoformat(), "symptom_key": "headache", "intensity": 7},
+        {"ts": now.replace(hour=9).isoformat(), "symptom_key": "nausea", "intensity": 3},
+        # explizites "beendet": weder Episode noch Belastung
+        {"ts": now.replace(hour=10).isoformat(), "symptom_key": "headache", "intensity": 0},
+        # Vortag zählt nicht
+        {"ts": (now - timedelta(days=1)).isoformat(), "symptom_key": "pain", "intensity": 9},
+    ]
+
+    load = logic.symptom_day_load(entries, now)
+
+    assert load["load"] == 10
+    assert load["episodes"] == 2
+    assert load["max_intensity"] == 7
+    assert load["by_symptom"] == {"headache": 7, "nausea": 3}
+
+
+def test_req_hom_136_symptom_day_load_respects_reset_hour():
+    """[REQ-HOM-136] Die Tagesgrenze (`daily_reset_hour`) gilt auch für Symptome."""
+    now = datetime(2026, 12, 5, 5, 0, tzinfo=_BERLIN)
+    entries = [{"ts": "2026-12-05T01:00:00+01:00", "symptom_key": "pain", "intensity": 6}]
+
+    assert logic.symptom_day_load(entries, now, hour=0)["load"] == 6
+    # Tagesgrenze 04:00: der 01:00-Eintrag gehört zum Vortag.
+    assert logic.symptom_day_load(entries, now, hour=4)["load"] == 0
+
+
+def test_req_hom_136_symptom_trend_requires_minimum_days():
+    """[REQ-HOM-136] Ohne genug belastete Vergleichstage gibt es keinen Trend."""
+    now = datetime(2026, 12, 20, 12, 0, tzinfo=_BERLIN)
+    entries = [
+        {"ts": (now - timedelta(days=10)).isoformat(), "symptom_key": "pain", "intensity": 8}
+    ]
+
+    assert logic.symptom_trend(entries, now) is None
+
+
+def test_req_hom_136_symptom_trend_percent_between_windows():
+    """[REQ-HOM-136] Trend vergleicht zwei 7-Tage-Fenster."""
+    now = datetime(2026, 12, 20, 12, 0, tzinfo=_BERLIN)
+    entries = [
+        # Vorwoche: 21 Punkte an 3 Tagen (Tag 8, 9, 10)
+        {"ts": (now - timedelta(days=8)).isoformat(), "symptom_key": "pain", "intensity": 7},
+        {"ts": (now - timedelta(days=9)).isoformat(), "symptom_key": "pain", "intensity": 7},
+        {"ts": (now - timedelta(days=10)).isoformat(), "symptom_key": "pain", "intensity": 7},
+        # Letzte Woche: 7 Punkte an einem Tag
+        {"ts": (now - timedelta(days=1)).isoformat(), "symptom_key": "pain", "intensity": 7},
+    ]
+
+    trend = logic.symptom_trend(entries, now)
+
+    assert trend is not None
+    assert trend["avg_previous"] == 3.0
+    assert trend["avg_recent"] == 1.0
+    assert trend["percent"] == -66.7
+
+
+def test_req_hom_136_symptom_active_explicit_end_wins():
+    """[REQ-HOM-136] Ein Eintrag mit Intensität 0 beendet sofort."""
+    now = datetime(2026, 12, 5, 12, 0, tzinfo=_BERLIN)
+    entries = [
+        {"ts": now.replace(hour=9).isoformat(), "symptom_key": "headache", "intensity": 7},
+        {"ts": now.replace(hour=11).isoformat(), "symptom_key": "headache", "intensity": 0},
+    ]
+
+    assert logic.symptom_active(entries, now) == []
+
+
+def test_req_hom_136_symptom_active_expires_after_window():
+    """[REQ-HOM-136] Automatisches Auslaufen exakt an `ts + window_hours`."""
+    now = datetime(2026, 12, 5, 12, 0, tzinfo=_BERLIN)
+    ts = now.replace(hour=10)
+    entries = [{"ts": ts.isoformat(), "symptom_key": "headache", "intensity": 6}]
+
+    just_inside = ts + timedelta(hours=2)
+    assert len(logic.symptom_active(entries, just_inside, window_hours=2)) == 1
+
+    just_outside = ts + timedelta(hours=2, seconds=1)
+    assert logic.symptom_active(entries, just_outside, window_hours=2) == []
+
+
+def test_req_hom_136_symptom_active_returns_expiry_and_sorts_by_intensity():
+    """[REQ-HOM-136] `expires_at` ist gesetzt; Sortierung nach Intensität."""
+    now = datetime(2026, 12, 5, 12, 0, tzinfo=_BERLIN)
+    entries = [
+        {"ts": now.replace(hour=9).isoformat(), "symptom_key": "nausea", "intensity": 3},
+        {"ts": now.replace(hour=10).isoformat(), "symptom_key": "pain", "intensity": 9},
+    ]
+
+    active = logic.symptom_active(entries, now, window_hours=12)
+
+    assert [item["key"] for item in active] == ["pain", "nausea"]
+    assert active[0]["expires_at"] == (now.replace(hour=10) + timedelta(hours=12)).isoformat()
+
+
+def test_req_hom_136_symptom_active_hours_from_options_clamps():
+    """[REQ-HOM-136] Option defensiv: Default 12, Grenzen 1…72, Booleans ungültig."""
+    assert logic.symptom_active_hours_from_options(None) == 12
+    assert logic.symptom_active_hours_from_options({}) == 12
+    assert logic.symptom_active_hours_from_options({"symptom_active_hours": 0}) == 1
+    assert logic.symptom_active_hours_from_options({"symptom_active_hours": 999}) == 72
+    assert logic.symptom_active_hours_from_options({"symptom_active_hours": True}) == 12
+    assert logic.symptom_active_hours_from_options({"symptom_active_hours": "6"}) == 6
+
+
+def test_req_hom_136_symptom_frequency_counts_episodes_and_days():
+    """[REQ-HOM-136] Häufigkeit: Episoden und betroffene Kalendertage."""
+    now = datetime(2026, 12, 5, 20, 0, tzinfo=_BERLIN)
+    entries = [
+        {"ts": "2026-12-05T08:00:00+01:00", "symptom_key": "pain", "intensity": 5},
+        {"ts": "2026-12-05T18:00:00+01:00", "symptom_key": "pain", "intensity": 4},
+        {"ts": "2026-12-04T09:00:00+01:00", "symptom_key": "pain", "intensity": 3},
+        {"ts": "2026-12-05T10:00:00+01:00", "symptom_key": "pain", "intensity": 0},
+        # außerhalb des 30-Tage-Fensters
+        {"ts": "2026-01-01T09:00:00+01:00", "symptom_key": "pain", "intensity": 9},
+    ]
+
+    frequency = logic.symptom_frequency(entries, now, 30)
+
+    assert frequency["pain"] == {"episodes": 3, "days": 2}
+    assert logic.symptom_days_affected(entries, now, 30) == 2
+
+
+def test_req_hom_136_symptom_picker_key_falls_back_to_first_catalog_entry():
+    """[REQ-HOM-136] Picker: gespeicherter Key oder erstes Katalog-Symptom."""
+    symptoms = logic.effective_symptoms()
+    assert logic.symptom_picker_key({"symptom_picker": "nausea"}, symptoms) == "nausea"
+    assert logic.symptom_picker_key({"symptom_picker": "weg"}, symptoms) == "headache"
+    assert logic.symptom_picker_key(None, symptoms) == "headache"
+
+
+def test_req_hom_136_history_maps_include_symptoms():
+    """[REQ-HOM-136] Symptome sind ein vollwertiges Korrekturziel."""
+    assert "symptoms" in logic.HISTORY_KINDS
+    assert logic.HISTORY_LIST_BY_KIND["symptoms"] == "symptom_entries"
+    assert logic.VOID_METHOD_BY_KIND["symptoms"] == "void_symptom"
+    assert logic.RESTORE_METHOD_BY_KIND["symptoms"] == "restore_symptom"
+    assert logic.REMOVE_LAST_METHOD_BY_KIND["symptoms"] == "remove_last_symptom"
+    assert logic.normalize_history_kind("symptom") == "symptoms"
+    assert logic.normalize_history_kind("symptom_entries") == "symptoms"
+
+
+def test_req_hom_136_symptom_active_sorts_across_different_offsets():
+    """[REQ-HOM-136] `since`-Sortierung vergleicht Zeitpunkte, nicht Strings.
+
+    Regression: die Liste wurde nach dem ROH-String sortiert. Zwei ISO-Strings
+    mit unterschiedlichem Offset ("+01:00" vs "Z") ordnen lexikographisch nicht
+    nach Zeitpunkt, ein neuerer Eintrag landete also hinter einem älteren.
+    """
+    now = datetime(2026, 12, 5, 12, 0, tzinfo=_BERLIN)
+    entries = [
+        # 10:00 Berlin == 09:00 UTC -> der ÄLTERE Eintrag, aber "…Z" > "+01:00"
+        {"ts": "2026-12-05T09:00:00Z", "symptom_key": "pain", "intensity": 5},
+        # 11:00 Berlin == 10:00 UTC -> der NEUERE Eintrag
+        {"ts": "2026-12-05T11:00:00+01:00", "symptom_key": "nausea", "intensity": 5},
+    ]
+
+    active = logic.symptom_active(entries, now, window_hours=12)
+
+    assert [item["key"] for item in active] == ["nausea", "pain"]
+
+
+def test_req_hom_136_symptom_trend_rejects_non_positive_days():
+    """[REQ-HOM-136] `days <= 0` liefert None statt ZeroDivisionError.
+
+    Beide Aufrufer nutzen den Default 7; der Guard schützt trotzdem davor, dass
+    ein künftiger Aufrufer die Sensor-Auswertung mit einer Division durch Null
+    zum Absturz bringt.
+    """
+    now = datetime(2026, 12, 5, 12, 0, tzinfo=_BERLIN)
+    entries = [
+        {"ts": (now - timedelta(days=1)).isoformat(), "symptom_key": "pain", "intensity": 5},
+    ]
+
+    assert logic.symptom_trend(entries, now, days=0) is None
+    assert logic.symptom_trend(entries, now, days=-3) is None

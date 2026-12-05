@@ -301,6 +301,7 @@ def test_basics_submit_stores_nested_areas_and_returns_to_menu():
         "drink": False,
         "bp": True,
         "wellbeing": False,
+        "symptoms": True,
         "labs": True,
     }
     assert not any(key.startswith("area_") for key in options_flow._pending)
@@ -343,6 +344,7 @@ def test_basics_submit_disabled_labs_area_stores_false():
         "drink": True,
         "bp": True,
         "wellbeing": True,
+        "symptoms": True,
         "labs": False,
     }
 
@@ -360,11 +362,18 @@ def test_basics_skip_returns_to_menu_without_changes():
 
 def test_areas_from_user_input_keeps_current_for_missing_fields():
     """[REQ-HOM-009] Fehlt ein Feld, bleibt der bisherige Wert (kein Kipp auf True)."""
-    current = {"drink": False, "bp": True, "wellbeing": False, "labs": False}
+    current = {
+        "drink": False,
+        "bp": True,
+        "wellbeing": False,
+        "symptoms": True,
+        "labs": False,
+    }
     assert config_flow_module.areas_from_user_input({"area_drink": True}, current) == {
         "drink": True,
         "bp": True,
         "wellbeing": False,
+        "symptoms": True,
         "labs": False,
     }
 
@@ -872,7 +881,13 @@ def test_full_menu_flow_creates_merged_entry():
     assert data["daily_reset_hour"] == 4
     assert data["retention_months"] == 6
     assert data["enable_sidebar_panel"] is True
-    assert data["areas"] == {"drink": True, "bp": False, "wellbeing": True, "labs": True}
+    assert data["areas"] == {
+        "drink": True,
+        "bp": False,
+        "wellbeing": True,
+        "symptoms": True,
+        "labs": True,
+    }
     assert len(data["quick_drinks"]) == 4
     assert data["quick_drinks"][0]["label"] == "Drink 0"
     assert data["drink_lexicon"] == {"kaffee": ("Kaffee", 250)}

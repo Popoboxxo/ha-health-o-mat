@@ -360,14 +360,26 @@ def test_list_persons_returns_entries_sorted_with_device_id(monkeypatch):
             "display_name": "Caro",
             "device_id": "dev-e1",
             "person_slug": "caro",
-            "areas": {"drink": True, "bp": True, "wellbeing": True, "labs": True},
+            "areas": {
+                "drink": True,
+                "bp": True,
+                "wellbeing": True,
+                "symptoms": True,
+                "labs": True,
+            },
         },
         {
             "entry_id": "e2",
             "display_name": "Max",
             "device_id": "dev-e2",
             "person_slug": "Max",
-            "areas": {"drink": True, "bp": True, "wellbeing": True, "labs": True},
+            "areas": {
+                "drink": True,
+                "bp": True,
+                "wellbeing": True,
+                "symptoms": True,
+                "labs": True,
+            },
         },
     ]
 
@@ -383,7 +395,13 @@ def test_list_persons_includes_slug_and_areas(monkeypatch):
 
     assert person["person_slug"] == "caro"  # entry.data["person"], NICHT der Anzeigename
     assert person["person_slug"] != person["display_name"]
-    assert person["areas"] == {"drink": True, "bp": False, "wellbeing": True, "labs": True}
+    assert person["areas"] == {
+        "drink": True,
+        "bp": False,
+        "wellbeing": True,
+        "symptoms": True,
+        "labs": True,
+    }
 
 
 def test_list_persons_without_device(monkeypatch):
@@ -481,7 +499,13 @@ def test_panel_data_full_payload(monkeypatch):
     assert payload["entry_id"] == "e1"
     assert payload["person"] == "Caro"
     assert payload["person_slug"] == "Caro"
-    assert payload["areas"] == {"drink": True, "bp": True, "wellbeing": True, "labs": True}
+    assert payload["areas"] == {
+        "drink": True,
+        "bp": True,
+        "wellbeing": True,
+        "symptoms": True,
+        "labs": True,
+    }
     assert payload["goal_ml"] == 2000
     assert payload["reset_hour"] == 4
 
@@ -629,7 +653,13 @@ def test_panel_data_carries_slug_and_areas(monkeypatch):
 
     assert payload is not None
     assert payload["person_slug"] == "caro"
-    assert payload["areas"] == {"drink": False, "bp": True, "wellbeing": True, "labs": True}
+    assert payload["areas"] == {
+        "drink": False,
+        "bp": True,
+        "wellbeing": True,
+        "symptoms": True,
+        "labs": True,
+    }
 
 
 # Top-Level-Vertrag des Panel-Payloads (additiv erweitert um `quick_drinks`).
@@ -649,6 +679,7 @@ _PANEL_TOP_LEVEL_KEYS = {
     "quick_drinks",
     "wellbeing_confirm",
     "lab_hide_panel_disclaimer",
+    "symptoms",
     "labs",
     "entities",
 }
@@ -824,6 +855,9 @@ _ALL_COMMANDS = (
     ws_api.COMMAND_ADD_LAB_REPORT,
     ws_api.COMMAND_REMOVE_LAB_REPORT,
     ws_api.COMMAND_REMOVE_LAST_LAB_VALUE,
+    ws_api.COMMAND_ADD_SYMPTOM,
+    ws_api.COMMAND_ADD_SYMPTOM_TEXT,
+    ws_api.COMMAND_UNDO_SYMPTOM,
     ws_api.COMMAND_SET_WELLBEING,
     ws_api.COMMAND_SUBSCRIBE,
     ws_api.COMMAND_GET_UI_SETTINGS,
@@ -1219,7 +1253,13 @@ def test_list_persons_handler_sends_result(monkeypatch):
                         "display_name": "Caro",
                         "device_id": None,
                         "person_slug": "Caro",
-                        "areas": {"drink": True, "bp": True, "wellbeing": True, "labs": True},
+                        "areas": {
+                            "drink": True,
+                            "bp": True,
+                            "wellbeing": True,
+                            "symptoms": True,
+                            "labs": True,
+                        },
                     }
                 ]
             },
@@ -2075,7 +2115,13 @@ def test_get_settings_returns_options_in_options_flow_shape():
                 "enable_sidebar_panel": True,
                 "wellbeing_confirm": False,
                 "audit_limit": 1000,
-                "areas": {"drink": True, "bp": True, "wellbeing": True, "labs": True},
+                "areas": {
+                    "drink": True,
+                    "bp": True,
+                    "wellbeing": True,
+                    "symptoms": True,
+                    "labs": True,
+                },
                 # REQ-HOM-122: additive Lab-Felder + read-only Katalog.
                 "lab_custom_markers": [],
                 "lab_default_units": {},
@@ -2093,6 +2139,10 @@ def test_get_settings_returns_options_in_options_flow_shape():
                     for key, marker in ws_api.logic.effective_lab_markers().items()
                 },
                 "lab_units": list(const.LAB_UNITS),
+                # REQ-HOM-136: Symptome (Custom normalisiert, Fenster, Disclaimer).
+                "symptom_custom": [],
+                "symptom_active_hours": 12,
+                "symptom_hide_panel_disclaimer": False,
             },
         )
     ]
@@ -2138,6 +2188,7 @@ def test_get_settings_includes_areas_default_all_active():
         "drink": True,
         "bp": True,
         "wellbeing": True,
+        "symptoms": True,
         "labs": True,
     }
 
@@ -2150,6 +2201,7 @@ def test_get_settings_reflects_disabled_area():
         "drink": True,
         "bp": True,
         "wellbeing": False,
+        "symptoms": True,
         "labs": True,
     }
 
@@ -2174,11 +2226,18 @@ def test_set_settings_persists_areas():
 
     assert connection.errors == []
     stored = hass.config_entries.updates[0]["options"]["areas"]
-    assert stored == {"drink": False, "bp": True, "wellbeing": True, "labs": True}
+    assert stored == {
+        "drink": False,
+        "bp": True,
+        "wellbeing": True,
+        "symptoms": True,
+        "labs": True,
+    }
     assert connection.results[0][1]["areas"] == {
         "drink": False,
         "bp": True,
         "wellbeing": True,
+        "symptoms": True,
         "labs": True,
     }
 
@@ -2322,6 +2381,10 @@ def test_set_settings_persists_via_async_update_entry_and_fires_listener():
         "lab_default_units_factory",
         "lab_allowed_units",
         "lab_units",
+        # REQ-HOM-136: Symptom-Einstellungen.
+        "symptom_custom",
+        "symptom_active_hours",
+        "symptom_hide_panel_disclaimer",
     }
 
 
@@ -2694,7 +2757,13 @@ def test_export_csv_unknown_dataset_sends_error():
 def test_req_hom_122_export_datasets_include_lab_values():
     """[REQ-HOM-122] Der WS-Export kennt den `lab_values`-Datensatz."""
     assert "lab_values" in ws_api.EXPORT_DATASETS
-    assert set(ws_api.EXPORT_DATASETS) == {"drinks", "blood_pressure", "lab_values", "all"}
+    assert set(ws_api.EXPORT_DATASETS) == {
+        "drinks",
+        "blood_pressure",
+        "symptoms",
+        "lab_values",
+        "all",
+    }
 
 
 def test_req_hom_122_export_csv_forwards_lab_values_dataset():
@@ -3534,11 +3603,18 @@ def test_m2a_panel_data_keeps_contract_keys_with_voided_entries(monkeypatch):
         "quick_drinks",
         "wellbeing_confirm",
         "lab_hide_panel_disclaimer",
+        "symptoms",
         "labs",
         "entities",
     }
     assert payload["goal_ml"] == 2000
-    assert payload["areas"] == {"drink": True, "bp": True, "wellbeing": True, "labs": True}
+    assert payload["areas"] == {
+        "drink": True,
+        "bp": True,
+        "wellbeing": True,
+        "symptoms": True,
+        "labs": True,
+    }
     assert payload["today"]["percent"] == 15.0
 
 
@@ -3981,7 +4057,7 @@ def test_list_history_unknown_kind_lists_lab_values_exactly_once():
 
     message = connection.errors[0][2]
     assert message.count("lab_values") == 1
-    assert "wellbeing, lab_values" in message
+    assert "wellbeing, symptoms, lab_values" in message
 
 
 def test_void_and_restore_entry_lab_values_delegate_and_refresh(monkeypatch):
@@ -4644,7 +4720,13 @@ def test_set_settings_partial_areas_keeps_disabled_keys():
 
     assert connection.errors == []
     stored = hass.config_entries.updates[0]["options"]["areas"]
-    assert stored == {"drink": False, "bp": True, "wellbeing": False, "labs": True}
+    assert stored == {
+        "drink": False,
+        "bp": True,
+        "wellbeing": False,
+        "symptoms": True,
+        "labs": True,
+    }
     assert connection.results[0][1]["areas"] == stored
 
 
@@ -6233,7 +6315,10 @@ def test_req_hom_127_undo_errors_carry_code(monkeypatch):
         connection,
         31,
         "invalid_undo_kind",
-        {"kind": "tea", "allowed": "blood_pressure, drink, drinks, wellbeing"},
+        {
+            "kind": "tea",
+            "allowed": "blood_pressure, drink, drinks, symptom, symptoms, wellbeing",
+        },
         ha_code="invalid_format",
     )
 
@@ -6963,3 +7048,462 @@ def test_panel_data_aggregation_runs_in_executor(monkeypatch):
     hass.async_add_executor_job.assert_awaited_once()
     assert connection.errors == []
     assert connection.results[0][1]["entry_id"] == "e1"
+
+
+# --- REQ-HOM-136: Symptome ---------------------------------------------------
+
+
+def test_req_hom_136_add_symptom_websocket_stores_event_and_refreshes():
+    """[REQ-HOM-136] `add_symptom` schreibt Symptom + Intensität und refresht."""
+    store = _write_store()
+    store.add_symptom = AsyncMock()
+    coordinator = FakeCoordinator()
+    hass = _write_hass(store, [_entry("e1")], {"e1": coordinator})
+    connection = FakeConnection()
+
+    asyncio.run(
+        ws_api.websocket_add_symptom(
+            hass,
+            connection,
+            {
+                "id": 41,
+                "type": ws_api.COMMAND_ADD_SYMPTOM,
+                "entry_id": "e1",
+                "symptom": "Kopfschmerzen",
+                "intensity": 7,
+                "note": "links",
+            },
+        )
+    )
+
+    assert connection.errors == []
+    assert connection.results == [(41, None)]
+    store.add_symptom.assert_awaited_once()
+    args, kwargs = store.add_symptom.call_args
+    assert args[2] == "headache"
+    assert args[3] == 7
+    assert kwargs["note"] == "links"
+    assert kwargs["src"] == "panel"
+    assert coordinator.updated
+
+
+def test_req_hom_136_add_symptom_websocket_rejects_unknown_symptom():
+    """[REQ-HOM-136] Unbekanntes Symptom → Katalog-Fehlercode, kein Schreibzugriff."""
+    store = _write_store()
+    store.add_symptom = AsyncMock()
+    hass = _write_hass(store, [_entry("e1")])
+    connection = FakeConnection()
+
+    asyncio.run(
+        ws_api.websocket_add_symptom(
+            hass,
+            connection,
+            {
+                "id": 42,
+                "type": ws_api.COMMAND_ADD_SYMPTOM,
+                "entry_id": "e1",
+                "symptom": "Quatsch",
+                "intensity": 4,
+            },
+        )
+    )
+
+    _assert_ws_error(
+        connection, 42, "unknown_symptom", {"symptom": "Quatsch"}, ha_code="invalid_format"
+    )
+    store.add_symptom.assert_not_awaited()
+
+
+def test_req_hom_136_add_symptom_websocket_rejects_invalid_intensity():
+    """[REQ-HOM-136] Intensität außerhalb 0–10 → `invalid_intensity`."""
+    store = _write_store()
+    store.add_symptom = AsyncMock()
+    hass = _write_hass(store, [_entry("e1")])
+
+    for intensity in (11, -2, 2.5):
+        connection = FakeConnection()
+        asyncio.run(
+            ws_api.websocket_add_symptom(
+                hass,
+                connection,
+                {
+                    "id": 43,
+                    "type": ws_api.COMMAND_ADD_SYMPTOM,
+                    "entry_id": "e1",
+                    "symptom": "headache",
+                    "intensity": intensity,
+                },
+            )
+        )
+        assert connection.error_kwargs[-1][1]["translation_key"] == "invalid_intensity"
+
+    store.add_symptom.assert_not_awaited()
+
+
+def test_req_hom_136_undo_symptom_websocket_delegates():
+    """[REQ-HOM-136] `undo_symptom` voidet den letzten aktiven Eintrag."""
+    store = _write_store()
+    store.remove_last_symptom = AsyncMock(return_value=True)
+    hass = _write_hass(store, [_entry("e1")])
+    connection = FakeConnection()
+
+    asyncio.run(
+        ws_api.websocket_undo_symptom(
+            hass,
+            connection,
+            {"id": 44, "type": ws_api.COMMAND_UNDO_SYMPTOM, "entry_id": "e1"},
+        )
+    )
+
+    assert connection.errors == []
+    store.remove_last_symptom.assert_awaited_once()
+
+
+def test_req_hom_136_undo_symptom_without_entry_reports_nothing_to_remove():
+    """[REQ-HOM-136] Ohne Eintrag → `nothing_to_remove`."""
+    store = _write_store()
+    store.remove_last_symptom = AsyncMock(return_value=False)
+    hass = _write_hass(store, [_entry("e1")])
+    connection = FakeConnection()
+
+    asyncio.run(
+        ws_api.websocket_undo_symptom(
+            hass,
+            connection,
+            {"id": 45, "type": ws_api.COMMAND_UNDO_SYMPTOM, "entry_id": "e1"},
+        )
+    )
+
+    _assert_ws_error(connection, 45, "nothing_to_remove", {"kind": "symptoms"}, ha_code="not_found")
+
+
+def test_req_hom_136_panel_data_symptoms_block_contains_aggregates(monkeypatch):
+    """[REQ-HOM-136] `panel_data.symptoms` trägt Katalog, Heute, Trend, Aktive."""
+    data = {
+        "e1": {
+            "person": "Caro",
+            "drinks": [],
+            "readings": [],
+            "wellbeing_entries": [],
+            "lab_readings": [],
+            "symptom_entries": [
+                {"ts": "2026-10-15T08:00:00", "symptom_key": "headache", "intensity": 7},
+                {"ts": "2026-10-15T09:00:00", "symptom_key": "nausea", "intensity": 3},
+            ],
+        }
+    }
+    entry = _entry("e1", options={"symptom_active_hours": 6})
+    hass = _panel_hass(data, entry, [], monkeypatch)
+    payload = ws_api.build_panel_data(hass, "e1", NOW)
+
+    symptoms = payload["symptoms"]
+    assert symptoms["scale_min"] == 0
+    assert symptoms["scale_max"] == 10
+    assert symptoms["active_window_hours"] == 6
+    assert len(symptoms["catalog"]) == 16
+    assert set(symptoms["today"]) == {"load", "episodes", "max_intensity", "by_symptom"}
+    assert set(symptoms["frequency"].keys()) <= {"headache", "nausea"}
+    assert isinstance(symptoms["history"], list)
+    assert symptoms["hide_disclaimer"] is False
+
+
+def test_req_hom_136_panel_data_symptoms_block_is_empty_when_area_disabled(monkeypatch):
+    """[REQ-HOM-136] Deaktivierter Bereich → leerer Block, kein Sonderfall im UI."""
+    entry = _entry("e1", options={"areas": {"symptoms": False}})
+    hass = _panel_hass(_sample_store_data(), entry, [], monkeypatch)
+
+    payload = ws_api.build_panel_data(hass, "e1", NOW)
+
+    assert payload["areas"]["symptoms"] is False
+    assert payload["symptoms"]["catalog"] == []
+    assert payload["symptoms"]["active"] == []
+    assert payload["symptoms"]["today"]["load"] == 0
+
+
+def test_req_hom_136_list_history_supports_symptoms_kind():
+    """[REQ-HOM-136] `list_history` liefert Symptome über die bestehende API."""
+    store = _history_store(
+        {
+            "symptom_entries": [
+                {
+                    "id": "s1",
+                    "ts": "2026-10-14T08:00:00Z",
+                    "symptom_key": "headache",
+                    "intensity": 7,
+                    "note": "links",
+                    "src": "panel",
+                },
+                {
+                    "id": "s2",
+                    "ts": "2026-10-14T09:00:00Z",
+                    "symptom_key": "nausea",
+                    "intensity": 0,
+                    "note": None,
+                    "src": "freetext",
+                },
+            ]
+        }
+    )
+    hass = _write_hass(store, [_entry("e1")])
+    connection = FakeConnection()
+
+    asyncio.run(
+        ws_api.websocket_list_history(
+            hass,
+            connection,
+            {
+                "id": 46,
+                "type": ws_api.COMMAND_LIST_HISTORY,
+                "entry_id": "e1",
+                "kind": "symptoms",
+            },
+        )
+    )
+
+    entries = connection.results[0][1]["entries"]
+    assert [item["id"] for item in entries] == ["s2", "s1"]
+    assert entries[1]["symptom_key"] == "headache"
+    assert entries[1]["intensity"] == 7
+    assert entries[1]["note"] == "links"
+    assert entries[1]["src"] == "panel"
+
+
+def test_req_hom_136_void_and_restore_delegate_for_symptoms():
+    """[REQ-HOM-136] Void/Restore nutzen die bestehenden Methoden-Maps."""
+    store = _write_store()
+    store.void_symptom = AsyncMock(return_value=True)
+    store.restore_symptom = AsyncMock(return_value=True)
+    hass = _write_hass(store, [_entry("e1")])
+    coordinator = hass.data[DOMAIN]["e1"]["coordinator"]
+
+    for handler in (ws_api.websocket_void_entry, ws_api.websocket_restore_entry):
+        connection = FakeConnection()
+        asyncio.run(
+            handler(
+                hass,
+                connection,
+                {
+                    "id": 47,
+                    "type": ws_api.COMMAND_VOID_ENTRY,
+                    "entry_id": "e1",
+                    "kind": "symptoms",
+                    "item_id": "s1",
+                },
+            )
+        )
+        assert connection.errors == []
+    store.void_symptom.assert_awaited_once()
+    store.restore_symptom.assert_awaited_once()
+    assert coordinator.updated
+
+
+def test_req_hom_136_settings_normalize_custom_symptoms():
+    """[REQ-HOM-136] `set_settings` normalisiert eigene Symptome (Slugs)."""
+    updates, error = ws_api.parse_settings_message(
+        {"symptom_custom": [{"name": "Tinnitus"}, {"name": "Kopfschmerz"}]},
+        previous_symptoms=[{"key": "tinnitus", "name": "Tinnitus"}],
+    )
+
+    assert error is None
+    assert [item["key"] for item in updates["symptom_custom"]] == [
+        "tinnitus",
+        "kopfschmerz",
+    ]
+
+
+def test_req_hom_136_settings_reject_bad_active_hours():
+    """[REQ-HOM-136] 0/73/`"12"` als Aktivitätsfenster → `invalid_setting`."""
+    for value in (0, 73, "12", True):
+        updates, error = ws_api.parse_settings_message({"symptom_active_hours": value})
+        assert updates == {}
+        assert error is not None
+        assert error["code"] == "invalid_setting"
+        assert error["params"] == {"field": "symptom_active_hours"}
+
+
+def test_req_hom_136_settings_accept_active_hours_and_disclaimer():
+    """[REQ-HOM-136] Gültige Werte werden unverändert übernommen."""
+    updates, error = ws_api.parse_settings_message(
+        {"symptom_active_hours": 36, "symptom_hide_panel_disclaimer": True}
+    )
+
+    assert error is None
+    assert updates == {
+        "symptom_active_hours": 36,
+        "symptom_hide_panel_disclaimer": True,
+    }
+
+
+def test_req_hom_136_add_symptom_websocket_reports_ambiguous_name():
+    """[REQ-HOM-136] Mehrdeutiger Name → `symptom_ambiguous` über WS."""
+    store = _write_store()
+    store.add_symptom = AsyncMock()
+    entry = _entry(
+        "e1",
+        options={
+            "symptom_custom": [
+                {"key": "tinnitus_a", "name": "Ohrgeräusch"},
+                {"key": "tinnitus_b", "name": "Ohrgeräusch"},
+            ]
+        },
+    )
+    hass = _write_hass(store, [entry])
+    connection = FakeConnection()
+
+    asyncio.run(
+        ws_api.websocket_add_symptom(
+            hass,
+            connection,
+            {
+                "id": 48,
+                "type": ws_api.COMMAND_ADD_SYMPTOM,
+                "entry_id": "e1",
+                "symptom": "Ohrgeräusch",
+                "intensity": 4,
+            },
+        )
+    )
+
+    _assert_ws_error(
+        connection,
+        48,
+        "symptom_ambiguous",
+        {"symptom": "Ohrgeräusch"},
+        ha_code="invalid_format",
+    )
+    store.add_symptom.assert_not_awaited()
+
+
+def test_req_hom_136_panel_data_symptom_history_sorts_by_instant(monkeypatch):
+    """[REQ-HOM-136] `panel_data.symptoms.history` sortiert auf dem Instant."""
+    data = {
+        "e1": {
+            "person": "Caro",
+            "symptom_entries": [
+                {"ts": "2026-12-05T11:00:00+02:00", "symptom_key": "headache", "intensity": 5},
+                {"ts": "2026-12-05T10:30:00+00:00", "symptom_key": "nausea", "intensity": 6},
+            ],
+        }
+    }
+    entry = _entry("e1")
+    hass = _panel_hass(data, entry, [], monkeypatch)
+
+    payload = ws_api.build_panel_data(hass, "e1", NOW)
+
+    assert [item["symptom_key"] for item in payload["symptoms"]["history"]] == [
+        "nausea",
+        "headache",
+    ]
+
+
+def test_req_hom_136_add_symptom_text_parses_server_side():
+    """[REQ-HOM-136] Freitext wird serverseitig geparst und gebucht."""
+    store = _write_store()
+    store.add_symptom = AsyncMock()
+    hass = _write_hass(store, [_entry("e1")])
+    connection = FakeConnection()
+
+    asyncio.run(
+        ws_api.websocket_add_symptom_text(
+            hass,
+            connection,
+            {
+                "id": 49,
+                "type": ws_api.COMMAND_ADD_SYMPTOM_TEXT,
+                "entry_id": "e1",
+                "text": "Übelkeit 4 nach dem Essen",
+            },
+        )
+    )
+
+    assert connection.errors == []
+    assert connection.results[0][1] == {
+        "symptom_key": "nausea",
+        "intensity": 4,
+        "note": "nach dem Essen",
+    }
+    args, kwargs = store.add_symptom.call_args
+    assert args[2] == "nausea"
+    assert args[3] == 4
+    assert kwargs["note"] == "nach dem Essen"
+    assert kwargs["src"] == "panel"
+
+
+def test_req_hom_136_add_symptom_text_uses_default_intensity():
+    """[REQ-HOM-136] Ohne Zahl gilt die Skalenmitte."""
+    store = _write_store()
+    store.add_symptom = AsyncMock()
+    hass = _write_hass(store, [_entry("e1")])
+    connection = FakeConnection()
+
+    asyncio.run(
+        ws_api.websocket_add_symptom_text(
+            hass,
+            connection,
+            {
+                "id": 50,
+                "type": ws_api.COMMAND_ADD_SYMPTOM_TEXT,
+                "entry_id": "e1",
+                "text": "Schwindel",
+            },
+        )
+    )
+
+    args, _kwargs = store.add_symptom.call_args
+    assert args[2] == "dizziness"
+    assert args[3] == 5
+
+
+def test_req_hom_136_add_symptom_text_error_writes_nothing():
+    """[REQ-HOM-136] Unbekannter Freitext → Katalogcode, kein Schreibzugriff."""
+    store = _write_store()
+    store.add_symptom = AsyncMock()
+    hass = _write_hass(store, [_entry("e1")])
+    connection = FakeConnection()
+
+    asyncio.run(
+        ws_api.websocket_add_symptom_text(
+            hass,
+            connection,
+            {
+                "id": 51,
+                "type": ws_api.COMMAND_ADD_SYMPTOM_TEXT,
+                "entry_id": "e1",
+                "text": "Kaffeetasse 3",
+            },
+        )
+    )
+
+    _assert_ws_error(
+        connection,
+        51,
+        "unknown_symptom",
+        {"symptom": "Kaffeetasse 3"},
+        ha_code="invalid_format",
+    )
+    store.add_symptom.assert_not_awaited()
+
+
+def test_req_hom_136_add_symptom_text_zero_ends_symptom():
+    """[REQ-HOM-136] „kopfschmerz 0" ist der beendet-Eintrag."""
+    store = _write_store()
+    store.add_symptom = AsyncMock()
+    hass = _write_hass(store, [_entry("e1")])
+    connection = FakeConnection()
+
+    asyncio.run(
+        ws_api.websocket_add_symptom_text(
+            hass,
+            connection,
+            {
+                "id": 52,
+                "type": ws_api.COMMAND_ADD_SYMPTOM_TEXT,
+                "entry_id": "e1",
+                "text": "kopfschmerz 0",
+            },
+        )
+    )
+
+    args, _kwargs = store.add_symptom.call_args
+    assert args[2] == "headache"
+    assert args[3] == 0

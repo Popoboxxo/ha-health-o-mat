@@ -14,7 +14,7 @@ import pytest
 
 from custom_components.health_o_mat import logic
 
-CATALOG_SIZE = 35
+CATALOG_SIZE = 38
 CODE_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
 PLACEHOLDER_PATTERN = re.compile(r"\{([a-z][a-z0-9_]*)\}")
 FORBIDDEN_PARAM_NAMES = frozenset({"person", "note", "comment", "name"})
@@ -132,7 +132,7 @@ def test_lab_report_error_delegates_to_build_error() -> None:
 
 def test_raw_echo_codes_are_a_frozenset_of_catalog_codes() -> None:
     assert isinstance(logic.RAW_ECHO_CODES, frozenset)
-    assert logic.RAW_ECHO_CODES == frozenset({"invalid_ts", "invalid_value"})
+    assert logic.RAW_ECHO_CODES == frozenset({"invalid_ts", "invalid_value", "invalid_intensity"})
     assert logic.RAW_ECHO_CODES <= set(logic.ERROR_SPECS)
 
 

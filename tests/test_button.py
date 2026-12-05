@@ -47,6 +47,8 @@ _DRINK_BUTTON_KEYS = {
     "button_quick_3",
 }
 _BP_BUTTON_KEYS = {"button_save_reading"}
+# REQ-HOM-136: Symptom melden / beenden.
+_SYMPTOM_BUTTON_KEYS = {"button_symptom_log", "button_symptom_clear"}
 _WELLBEING_BUTTON_KEYS = {
     "button_wellbeing_report_very_bad",
     "button_wellbeing_report_awful",
@@ -90,20 +92,22 @@ def _ids(keys: set[str]) -> set[str]:
 def test_button_setup_old_entry_without_options_has_all_areas():
     """[REQ-HOM-009] Alt-Entry ohne areas-Option = alle Bereiche aktiv."""
     keys = _button_setup({})
-    assert keys == _ids(_DRINK_BUTTON_KEYS | _BP_BUTTON_KEYS | _WELLBEING_BUTTON_KEYS)
+    assert keys == _ids(
+        _DRINK_BUTTON_KEYS | _BP_BUTTON_KEYS | _WELLBEING_BUTTON_KEYS | _SYMPTOM_BUTTON_KEYS
+    )
 
 
 def test_button_setup_drink_disabled_keeps_bp_and_wellbeing():
     """[REQ-HOM-009] drink AUS → keine Drink-Buttons; BP + Wohlbefinden bleiben."""
     keys = _button_setup({"areas": {"drink": False}})
-    assert keys == _ids(_BP_BUTTON_KEYS | _WELLBEING_BUTTON_KEYS)
+    assert keys == _ids(_BP_BUTTON_KEYS | _WELLBEING_BUTTON_KEYS | _SYMPTOM_BUTTON_KEYS)
     assert keys.isdisjoint(_ids(_DRINK_BUTTON_KEYS))
 
 
 def test_button_setup_only_drink_when_bp_and_wellbeing_disabled():
     """[REQ-HOM-009] bp + wellbeing AUS → nur Drink-Buttons."""
     keys = _button_setup({"areas": {"bp": False, "wellbeing": False}})
-    assert keys == _ids(_DRINK_BUTTON_KEYS)
+    assert keys == _ids(_DRINK_BUTTON_KEYS | _SYMPTOM_BUTTON_KEYS)
 
 
 def test_button_unique_ids_stable_across_area_toggle():
@@ -207,3 +211,60 @@ def test_save_reading_note_visible_in_history_json_and_csv(tmp_path, monkeypatch
         encoding="utf-8-sig"
     )
     assert "morgens" in csv_text
+
+
+# --- REQ-HOM-136: Symptom-Buttons -------------------------------------------
+
+
+def _symptom_button(entity_class, options: dict, inputs: dict | None = None):
+    coord = MagicMock()
+    entry = MagicMock()
+    entry.entry_id = _ENTRY_ID
+    entry.options = options
+    store = MagicMock()
+    store.inputs.return_value = inputs or {}
+    store.add_symptom = AsyncMock()
+    entity = entity_class(coord, entry, store)
+    entity.hass = MagicMock()
+    return entity, store
+
+
+def test_req_hom_136_symptom_log_button_writes_picker_and_draft_intensity():
+    """[REQ-HOM-136] „Melden" bucht Picker-Symptom mit Entwurfs-Intensität."""
+    entity, store = _symptom_button(
+        button_module.SymptomLogButton,
+        {},
+        inputs={"symptom_picker": "nausea", "symptom_intensity": 6},
+    )
+
+    asyncio.new_event_loop().run_until_complete(entity.async_press())
+
+    store.add_symptom.assert_awaited_once()
+    args, kwargs = store.add_symptom.call_args
+    assert args[2] == "nausea"
+    assert args[3] == 6
+    assert kwargs["src"] == "button"
+
+
+def test_req_hom_136_symptom_clear_button_writes_zero():
+    """[REQ-HOM-136] „Beendet" schreibt Intensität 0 für das gewählte Symptom."""
+    entity, store = _symptom_button(
+        button_module.SymptomClearButton, {}, inputs={"symptom_picker": "headache"}
+    )
+
+    asyncio.new_event_loop().run_until_complete(entity.async_press())
+
+    args, _kwargs = store.add_symptom.call_args
+    assert args[2] == "headache"
+    assert args[3] == 0
+
+
+def test_req_hom_136_symptom_log_button_uses_default_intensity():
+    """[REQ-HOM-136] Ohne Entwurf wird die Skalenmitte (5) gebucht."""
+    entity, store = _symptom_button(button_module.SymptomLogButton, {})
+
+    asyncio.new_event_loop().run_until_complete(entity.async_press())
+
+    args, _kwargs = store.add_symptom.call_args
+    assert args[2] == "headache"
+    assert args[3] == 5

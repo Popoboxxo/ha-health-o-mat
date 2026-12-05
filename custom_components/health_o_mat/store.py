@@ -7,6 +7,7 @@ Schema-Stufen (STORE_SCHEMA_VERSION in const.py):
 - v4: + `id`/`created_at`/`voided_*` je Eintrag, + `wellbeing_entries`,
   + `audit_log` je Person (Korrigierbarkeit/Audit, REQ-HOM-115)
 - v5: + `lab_readings` je Person (Laborwerte, REQ-HOM-122)
+- v6: + `symptom_entries` je Person (Symptome, REQ-HOM-136)
 
 Ab v4 ist das Wohlbefinden eine Ereignisliste (`wellbeing_entries`); die
 Legacy-Felder `wellbeing`/`wellbeing_history` bleiben als abgeleitete
@@ -50,6 +51,7 @@ from .const import (
     MAIN_STORE_KEY,
     STORE_SCHEMA_VERSION,
     STORE_VERSION,
+    SYMPTOM_NOTE_MAX_LEN,
 )
 from .logic import lab_report_matches
 
@@ -57,6 +59,12 @@ _LOGGER = logging.getLogger(__name__)
 
 # Legacy-Historie des Wohlbefindens bleibt wie bisher auf 100 Einträge begrenzt.
 _WELLBEING_HISTORY_LIMIT = 100
+
+
+#: Schlüssel, die `clear_inputs()` leert (nur Blutdruck-Eingaben, REQ-HOM-104).
+#: `inputs` teilt sich seit REQ-HOM-136 mit dem Symptom-Entwurf
+#: (`symptom_picker`/`symptom_intensity`), der hier NICHT gelöscht werden darf.
+_BP_INPUT_KEYS: tuple[str, ...] = ("sys", "dia", "pulse", "note")
 
 
 def _now_iso() -> str:
@@ -201,11 +209,24 @@ def _migrate_v4_to_v5(data: dict) -> dict:
     return data
 
 
+def _migrate_v5_to_v6(data: dict) -> dict:
+    """v5 → v6: `symptom_entries`-Liste je Person ergänzen (idempotent).
+
+    Bewusst nur `setdefault`: bestehende Einträge werden weder umgebaut noch
+    angereichert. Ein zweiter Lauf ändert nichts (REQ-HOM-136).
+    """
+    for entry in data.get("entries", {}).values():
+        if isinstance(entry, dict):
+            entry.setdefault("symptom_entries", [])
+    return data
+
+
 _MIGRATIONS: dict[int, Callable[[dict], dict]] = {
     1: _migrate_v1_to_v2,
     2: _migrate_v2_to_v3,
     3: _migrate_v3_to_v4,
     4: _migrate_v4_to_v5,
+    5: _migrate_v5_to_v6,
 }
 
 
@@ -327,6 +348,7 @@ class HealthOMatStore:
                 "wellbeing_entries": [],
                 "audit_log": [],
                 "lab_readings": [],
+                "symptom_entries": [],
             },
         )
 
@@ -341,7 +363,8 @@ class HealthOMatStore:
 
         Reiner Lesezugriff: `None`/unbekannte Personen liefern ein leeres Dict,
         der Rohdatensatz wird weder verändert noch angelegt. Die Listen
-        (`drinks`/`readings`/`wellbeing_entries`) enthalten nur aktive Einträge;
+        (`drinks`/`readings`/`wellbeing_entries`/`lab_readings`/`symptom_entries`)
+        enthalten nur aktive Einträge;
         die Legacy-Spiegel `wellbeing`/`wellbeing_history` werden daraus neu
         aufgebaut (aktueller Wert = letzter aktiver, Historie = übrige aktive).
         Alle übrigen Felder (`person`, `total_ml_lifetime`, `inputs`,
@@ -1138,8 +1161,16 @@ class HealthOMatStore:
         await self._async_save()
 
     async def clear_inputs(self, entry_id: str) -> None:
-        """Alle BP-Eingaben leeren (nach save_measurement)."""
-        self.entry(entry_id)["inputs"] = {}
+        """BP-Eingaben leeren (nach save_measurement).
+
+        Bewusst NUR die Blutdruck-Schlüssel: `inputs` ist seit REQ-HOM-136 auch
+        der Speicher für den Symptom-Picker/Intensitäts-Entwurf. Ein blankes
+        ``inputs = {}`` (der frühere Stand) würde diese Entwürfe bei jeder
+        Blutdruck-Speicherung mitlöschen.
+        """
+        inputs = self.entry(entry_id).setdefault("inputs", {})
+        for key in _BP_INPUT_KEYS:
+            inputs.pop(key, None)
         await self._async_save()
 
     def pending_note(self, entry_id: str) -> str:
@@ -1295,7 +1326,145 @@ class HealthOMatStore:
         """Letzte nicht-gelöschte Wohlbefinden-Meldung (None = keine)."""
         return _last_active(self.entry(entry_id).get("wellbeing_entries"))
 
-    async def apply_retention(self, entry_id: str, kept_drinks: list, kept_readings: list) -> None:
+    # ------------------------------------------------------------------
+    # Symptome (Ereignisliste, REQ-HOM-136)
+    # ------------------------------------------------------------------
+    async def add_symptom(
+        self,
+        entry_id: str,
+        ts_iso: str,
+        symptom_key: str,
+        intensity: int,
+        note: str | None = None,
+        src: str = "service",
+        created_ts_iso: str | None = None,
+        actor: str | None = None,
+        audit_limit: int = DEFAULT_AUDIT_LIMIT,
+    ) -> None:
+        """Symptom-Ereignis anhängen (Punkt-Ereignis, D2).
+
+        `intensity == 0` ist der explizite "beendet"-Eintrag: er beendet das
+        Symptom sofort, zählt aber weder als Episode noch in die Tagesbelastung
+        (die Aggregation filtert ihn, der Verlauf zeigt ihn).
+        """
+        entry = self.entry(entry_id)
+        # The note cap belongs in the STORE, not only in the two entry points:
+        # the REST service truncates and the WS schema rejects >255, but an
+        # internal caller (import, restore, future code) would otherwise write
+        # an over-long note the panel/CSV contract does not expect. Idempotent
+        # for values already within the limit.
+        normalized_note = str(note).strip()[:SYMPTOM_NOTE_MAX_LEN] if note else ""
+        # An all-whitespace note is "no note", not an empty string: the panel,
+        # CSV and backup all treat a missing note as None.
+        normalized_note = normalized_note or None
+        event = {
+            "id": str(uuid.uuid4()),
+            "ts": ts_iso,
+            "symptom_key": symptom_key,
+            "intensity": int(intensity),
+            "note": normalized_note,
+            "src": src,
+            "created_at": created_ts_iso or _now_iso(),
+            "voided_at": None,
+            "voided_by": None,
+            "void_reason": None,
+        }
+        entry.setdefault("symptom_entries", []).append(event)
+        self._append_audit(
+            entry_id,
+            "symptom_added",
+            "symptoms",
+            event["id"],
+            actor,
+            {"symptom_key": symptom_key, "intensity": int(intensity)},
+            audit_limit,
+        )
+        await self._async_save()
+
+    def active_symptom_entries(self, entry_id: str) -> list[dict]:
+        """Nur nicht-gelöschte Symptom-Ereignisse, chronologisch (nach `ts`).
+
+        Sortiert auf dem UTC-Instant (`_event_chrono_key`), nicht lexikografisch:
+        `…+02:00` und `…Z` sind derselbe Moment trotz abweichender Zeichenfolge
+        (REQ-HOM-120). Der letzte Eintrag ist der zeitlich neueste, nicht der
+        zuletzt erfasste.
+        """
+        active = _active_items(self.entry(entry_id).get("symptom_entries"))
+        return sorted(active, key=symptom_chrono_key)
+
+    def last_active_symptom(self, entry_id: str) -> dict | None:
+        """Zeitlich letztes aktives Symptom-Ereignis (None = keines)."""
+        active = self.active_symptom_entries(entry_id)
+        return active[-1] if active else None
+
+    async def void_symptom(
+        self,
+        entry_id: str,
+        symptom_id: str,
+        actor: str | None = None,
+        reason: str | None = None,
+        audit_limit: int = DEFAULT_AUDIT_LIMIT,
+    ) -> bool:
+        """Symptom-Ereignis als gelöscht markieren (kein Hard-Delete)."""
+        item = _find_by_id(self.entry(entry_id).get("symptom_entries"), symptom_id)
+        if item is None or item.get("voided_at"):
+            return False
+        item["voided_at"] = _now_iso()
+        item["voided_by"] = actor
+        item["void_reason"] = reason
+        self._append_audit(
+            entry_id,
+            "entry_voided",
+            "symptoms",
+            symptom_id,
+            actor,
+            {"reason": reason} if reason else {},
+            audit_limit,
+        )
+        await self._async_save()
+        return True
+
+    async def restore_symptom(
+        self,
+        entry_id: str,
+        symptom_id: str,
+        actor: str | None = None,
+        audit_limit: int = DEFAULT_AUDIT_LIMIT,
+    ) -> bool:
+        """Gelöschtes Symptom-Ereignis wiederherstellen."""
+        item = _find_by_id(self.entry(entry_id).get("symptom_entries"), symptom_id)
+        if item is None or not item.get("voided_at"):
+            return False
+        item["voided_at"] = None
+        item["voided_by"] = None
+        item["void_reason"] = None
+        self._append_audit(
+            entry_id, "entry_restored", "symptoms", symptom_id, actor, {}, audit_limit
+        )
+        await self._async_save()
+        return True
+
+    async def remove_last_symptom(
+        self,
+        entry_id: str,
+        actor: str | None = None,
+        audit_limit: int = DEFAULT_AUDIT_LIMIT,
+    ) -> bool:
+        """Undo: letztes **aktives** Symptom-Ereignis voiden (kein Pop)."""
+        item = self.last_active_symptom(entry_id)
+        if item is None:
+            return False
+        return await self.void_symptom(
+            entry_id, item.get("id"), actor=actor, audit_limit=audit_limit
+        )
+
+    async def apply_retention(
+        self,
+        entry_id: str,
+        kept_drinks: list,
+        kept_readings: list,
+        kept_symptoms: list | None = None,
+    ) -> None:
         """Retention anwenden: nur die behaltenen Listen speichern (REQ-HOM-109).
 
         `total_ml_lifetime` bleibt UNVERÄNDERT — Archivieren ist ein reines
@@ -1316,17 +1485,29 @@ class HealthOMatStore:
         counts = e.setdefault("archived_counts", {"drinks": 0, "readings": 0})
         counts["drinks"] = int(counts.get("drinks", 0)) + moved_drinks
         counts["readings"] = int(counts.get("readings", 0)) + moved_readings
+        if kept_symptoms is not None:
+            moved_symptoms = len(e.get("symptom_entries", [])) - len(kept_symptoms)
+            e["symptom_entries"] = list(kept_symptoms)
+            counts["symptom_entries"] = int(counts.get("symptom_entries", 0)) + moved_symptoms
         try:
             await self._async_save()
         except Exception:
             self._data["entries"][entry_id] = previous
             raise
 
-    async def append_archive(self, entry_id: str, drinks: list, readings: list) -> None:
+    async def append_archive(
+        self,
+        entry_id: str,
+        drinks: list,
+        readings: list,
+        symptoms: list | None = None,
+    ) -> None:
         """Verschiebt Einträge in den Archiv-Store (nur anhängen)."""
         e = self._data["entries"].setdefault(entry_id, {"drinks": [], "readings": []})
         e.setdefault("drinks", []).extend(drinks)
         e.setdefault("readings", []).extend(readings)
+        if symptoms:
+            e.setdefault("symptom_entries", []).extend(symptoms)
         await self._async_save()
 
     def raw_data(self) -> dict:
@@ -1512,6 +1693,7 @@ def _active_view(entry: dict) -> dict:
     # NB-5: `active_entry()` verspricht "ohne voided" — das gilt auch für die
     # Laborwerte (sonst tauchen gelöschte Befunde in Auswertungen auf).
     view["lab_readings"] = _active_items(entry.get("lab_readings"))
+    view["symptom_entries"] = _active_items(entry.get("symptom_entries"))
     if isinstance(entry.get("wellbeing_entries"), list):
         view["wellbeing_entries"] = _active_items(entry.get("wellbeing_entries"))
         _sync_wellbeing_mirrors(view)
@@ -1549,6 +1731,9 @@ def _event_chrono_key(item: dict) -> tuple[datetime, datetime]:
 # Öffentlicher Alias: auch `ws_api._labs_block` sortiert den Laborverlauf damit —
 # ein zweiter (abweichender) Sortierpfad wäre eine Fehlerquelle.
 lab_reading_chrono_key = _event_chrono_key
+# Dasselbe für Symptome (REQ-HOM-136): Sensor und Panel-Payload nutzen diesen
+# Schlüssel, damit Offset-/DST-Mischbestände identisch sortieren.
+symptom_chrono_key = _event_chrono_key
 
 
 def _sync_wellbeing_mirrors(entry: dict) -> None:

@@ -137,6 +137,9 @@ def test_redact_contains_only_allowed_fields():
         "wellbeing_entries": 2,
         "wellbeing_active": 2,
         "wellbeing_voided": 0,
+        "symptom_entries": 0,
+        "symptom_active": 0,
+        "symptom_voided": 0,
         "audit_events": 0,
     }
 
@@ -183,6 +186,9 @@ def test_redact_tolerates_missing_store_entry():
         "wellbeing_entries": 0,
         "wellbeing_active": 0,
         "wellbeing_voided": 0,
+        "symptom_entries": 0,
+        "symptom_active": 0,
+        "symptom_voided": 0,
         "audit_events": 0,
     }
     assert out["store"]["available"] is False
@@ -357,6 +363,9 @@ def test_counters_split_total_active_voided_and_audit():
         "wellbeing_entries": 2,
         "wellbeing_active": 1,
         "wellbeing_voided": 1,
+        "symptom_entries": 0,
+        "symptom_active": 0,
+        "symptom_voided": 0,
         "audit_events": 2,
     }
     blob = _blob(out)
@@ -800,3 +809,42 @@ def test_req_hom_134_async_diagnostics_counts_default_units():
 
     assert out["options"][const.OPTION_LAB_DEFAULT_UNITS] == {"count": 1}
     assert "mein_privater_slug" not in _blob(out)
+
+
+# --- REQ-HOM-136: Symptome in den Diagnostics -------------------------------
+
+
+def test_req_hom_136_diagnostics_count_symptoms_only():
+    """[REQ-HOM-136] Nur Zähler — keine Symptom-Keys und keine Notizen."""
+    store_entry = {
+        "person": _PERSON,
+        "symptom_entries": [
+            {"ts": "2026-12-05T08:00:00+01:00", "symptom_key": "headache", "intensity": 7},
+            {
+                "ts": "2026-12-04T08:00:00+01:00",
+                "symptom_key": "migraine_custom",
+                "intensity": 5,
+                "voided_at": "2026-12-05T09:00:00+01:00",
+            },
+        ],
+    }
+
+    out = diagnostics.redact_diagnostics({"store_entry": store_entry})
+
+    assert out["counters"]["symptom_entries"] == 2
+    assert out["counters"]["symptom_active"] == 1
+    assert out["counters"]["symptom_voided"] == 1
+    serialized = json.dumps(out, ensure_ascii=False)
+    assert "migraine_custom" not in serialized
+    assert "headache" not in serialized
+
+
+def test_req_hom_136_diagnostics_custom_symptoms_are_count_only():
+    """[REQ-HOM-136] Eigene Symptom-Namen erscheinen nur als Zähler."""
+    out = diagnostics.redact_diagnostics(
+        {"options": {"symptom_custom": [{"name": "Tinnitus", "icon": "mdi:ear"}]}}
+    )
+
+    serialized = json.dumps(out, ensure_ascii=False)
+    assert "Tinnitus" not in serialized
+    assert out["options"]["symptom_custom"] == {"count": 1}
