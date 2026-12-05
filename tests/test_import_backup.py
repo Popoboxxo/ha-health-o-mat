@@ -2250,3 +2250,70 @@ def test_req_hom_136_backup_counts_and_options_include_symptoms():
     }
     assert document["symptom_options"]["e1"]["symptom_active_hours"] == 24
     assert document["symptom_options"]["e1"]["symptom_custom"] == [{"name": "Tinnitus"}]
+
+
+# --- REQ-HOM-136 (Audit): Symptom-CSV wird als Symptom erkannt ---------------
+
+
+_SYMPTOM_CSV = (
+    "zeitstempel;person;symptom;intensitaet;notiz;erfasst_am;voided_at;void_reason\n"
+    "2026-12-05T08:00:00+01:00;Caro;headache;7;links;2026-12-05T08:01:00+01:00;;\n"
+)
+
+
+def test_req_hom_136_import_detects_symptoms_header():
+    """[REQ-HOM-136] Die Symptom-Kopfzeile routet auf `symptoms`, nicht auf BD."""
+    assert importer.parse_csv_text(_SYMPTOM_CSV)[1] == "symptoms"
+
+
+def test_req_hom_136_import_plans_symptom_rows():
+    """[REQ-HOM-136] `plan_import` übernimmt Symptome mit aufgelöstem Key."""
+    plan = importer.plan_import(_SYMPTOM_CSV, "symptoms")
+
+    assert plan.rejected == 0, plan.errors
+    assert plan.imported == 1
+    assert plan.symptom_entries[0]["symptom_key"] == "headache"
+    assert plan.symptom_entries[0]["intensity"] == 7
+    assert plan.symptom_entries[0]["note"] == "links"
+    assert plan.symptom_entries[0]["src"] == "import"
+
+
+def test_req_hom_136_import_rejects_unknown_symptom_and_bad_intensity():
+    """[REQ-HOM-136] Unbekanntes Symptom / Intensität außerhalb 0–10 → rejected."""
+    unknown = _SYMPTOM_CSV.replace(";headache;", ";gibtsnicht;")
+    plan = importer.plan_import(unknown, "symptoms")
+    assert plan.rejected == 1
+    assert plan.imported == 0
+
+    too_high = _SYMPTOM_CSV.replace(";headache;7;", ";headache;11;")
+    plan = importer.plan_import(too_high, "symptoms")
+    assert plan.rejected == 1
+    assert plan.imported == 0
+
+
+def test_req_hom_136_import_skips_duplicate_symptom():
+    """[REQ-HOM-136] Ein bereits vorhandener Eintrag wird übersprungen."""
+    existing = [
+        {
+            "ts": "2026-12-05T08:00:00+01:00",
+            "symptom_key": "headache",
+            "intensity": 7,
+        }
+    ]
+    plan = importer.plan_import(_SYMPTOM_CSV, "symptoms", existing_symptom_entries=existing)
+
+    assert plan.skipped == 1
+    assert plan.imported == 0
+
+
+def test_req_hom_136_backup_archive_counts_include_symptoms():
+    """[REQ-HOM-136] Archivzähler kennen Symptome (gemeinsame Retention)."""
+    archive = {
+        "entries": {
+            "e1": {"symptom_entries": [{"symptom_key": "headache", "intensity": 7}]},
+        }
+    }
+
+    counts = backup._archive_counts(archive)
+
+    assert counts["e1"]["symptom_entries"] == {"total": 1, "active": 1, "voided": 0}

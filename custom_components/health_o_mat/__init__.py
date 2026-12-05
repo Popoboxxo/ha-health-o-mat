@@ -1443,10 +1443,12 @@ def _register_services(hass: HomeAssistant) -> None:
         options = _entry_options(hass, entry_id)
         raw_symptom = call.data["symptom"]
         custom = options.get(OPTION_SYMPTOM_CUSTOM)
-        resolved = logic.resolve_symptom(raw_symptom, custom)
-        if resolved is None:
+        candidates = logic.resolve_symptom_candidates(raw_symptom, custom)
+        if not candidates:
             raise errors.validation_error("unknown_symptom", {"symptom": raw_symptom})
-        symptom_key, _definition = resolved
+        if len(candidates) > 1:
+            raise errors.validation_error("symptom_ambiguous", {"symptom": raw_symptom})
+        symptom_key = candidates[0]
         raw_intensity = call.data["intensity"]
         try:
             intensity_value = float(raw_intensity)
@@ -1725,7 +1727,7 @@ def _register_services(hass: HomeAssistant) -> None:
                 # `invalid_intensity` statt einer generischen Schema-Meldung.
                 vol.Required("intensity"): vol.Coerce(float),
                 vol.Optional("person"): str,
-                vol.Optional("note"): str,
+                vol.Optional("note"): vol.All(str, vol.Length(max=SYMPTOM_NOTE_MAX_LEN)),
                 vol.Optional("source"): str,
                 vol.Optional("ts"): str,
             }
@@ -1893,7 +1895,7 @@ def _register_services(hass: HomeAssistant) -> None:
                 vol.Required("filename"): str,
                 vol.Optional("person"): str,
                 vol.Optional("dataset", default="all"): vol.In(
-                    ["drinks", "blood_pressure", "lab_values", "all"]
+                    ["drinks", "blood_pressure", "symptoms", "lab_values", "all"]
                 ),
             }
         ),

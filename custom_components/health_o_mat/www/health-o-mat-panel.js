@@ -693,6 +693,12 @@ class HealthOMatPanel extends HTMLElement {
     if (!data) return false;
     if (kind === "drinks") return !data.undo || data.undo.drink !== false;
     if (kind === "blood_pressure") return !data.undo || data.undo.blood_pressure !== false;
+    if (kind === "symptoms") {
+      const block = data.symptoms;
+      if (!block) return false;
+      if (Array.isArray(block.history) && block.history.length) return true;
+      return Array.isArray(block.active) && block.active.length > 0;
+    }
     return !!(data.wellbeing && (data.wellbeing.at || data.wellbeing.key));
   }
 

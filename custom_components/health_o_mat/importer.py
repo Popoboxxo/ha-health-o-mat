@@ -32,9 +32,13 @@ from .const import (
     MAX_AMOUNT_ML,
     NO_TYPE_LABEL,
     OPTION_LAB_CUSTOM_MARKERS,
+    OPTION_SYMPTOM_CUSTOM,
+    SYMPTOM_INTENSITY_MAX,
+    SYMPTOM_INTENSITY_MIN,
+    SYMPTOM_NOTE_MAX_LEN,
 )
 from .entity import signal_refresh
-from .logic import convert_lab_value, resolve_lab_marker
+from .logic import convert_lab_value, resolve_lab_marker, resolve_symptom
 from .store import HealthOMatStore, lab_dedupe_key
 
 _LOGGER = logging.getLogger(__name__)
@@ -68,6 +72,9 @@ _BP_HINTS = {
 # in fremden Getränke-/Blutdruck-Dateien auftauchen und würden `all` falsch
 # routen. Die eigene Laborwert-Kopfzeile ist über diese Keys eindeutig.
 _LAB_HINTS = {"marker", "kategorie", "berichts_referenz"}
+# Symptom-Kopfzeile ist über `symptom`/`intensitaet` eindeutig; generische
+# Spalten wie "notiz" wären mehrdeutig und sind deshalb NICHT hier.
+_SYMPTOM_HINTS = {"symptom", "intensitaet", "intensität"}
 # Header-basierte Spaltenzuordnung für `lab_values.csv` (Reihenfolgen-tolerant).
 # Schlüssel = kanonischer Feldname, Werte = akzeptierte Kopfzellen. Ohne
 # brauchbare Kopfzeile (Altdatei) gilt weiterhin die Positions-Konvention aus
@@ -86,7 +93,7 @@ _LAB_HEADER_ALIASES: dict[str, tuple[str, ...]] = {
 _LAB_REQUIRED_COLUMNS = frozenset({"ts", "marker", "value"})
 _DRIVE_RE = re.compile(r"^[A-Za-z]:")
 
-DATASETS = ("drinks", "blood_pressure", "lab_values")
+DATASETS = ("drinks", "blood_pressure", "symptoms", "lab_values")
 
 # Stabile Fehlergründe des Import-Reports. Bewusst OHNE Zellinhalte/Messwerte:
 # die Antworten landen im Automation-Trace (docs/SERVICE-RESPONSES.md) — nur
@@ -103,6 +110,8 @@ REASON_INVALID_REPORTED_VALUE = "ungültiger eingegebener Wert"
 REASON_UNKNOWN_MARKER = "unbekannter Marker"
 REASON_UNIT_REQUIRED = "Einheit erforderlich"
 REASON_UNSUPPORTED_UNIT = "nicht unterstützte Einheit"
+REASON_INVALID_SYMPTOM = "unbekanntes Symptom"
+REASON_INVALID_INTENSITY = "ungültige Intensität"
 
 
 def _row_error(line_no: int, reason: str) -> str:
@@ -314,12 +323,18 @@ def _parse_csv_text(
             continue
         joined = {c.lower() for c in cells}
         is_header = first in _HEADER_FIRST and bool(
-            joined & (_DRINKS_HINTS | _BP_HINTS | _LAB_HINTS)
+            joined & (_DRINKS_HINTS | _BP_HINTS | _LAB_HINTS | _SYMPTOM_HINTS)
         )
         if is_header:
             if kind is None:
+                # Reihenfolge ist Vertrag: `marker` (Labor) vor `symptom`
+                # schließt sich gegenseitig aus; Symptome vor Blutdruck, weil
+                # die Symptom-Kopfzeile `notiz` NICHT enthält, die BD-Kopfzeile
+                # aber auch `person`/`zeitstempel` teilt.
                 if joined & _LAB_HINTS:
                     kind = "lab_values"
+                elif joined & _SYMPTOM_HINTS:
+                    kind = "symptoms"
                 elif joined & _BP_HINTS:
                     kind = "blood_pressure"
                 else:
@@ -489,13 +504,20 @@ class ImportPlan:
     drinks: list[dict] = field(default_factory=list)
     readings: list[dict] = field(default_factory=list)
     lab_readings: list[dict] = field(default_factory=list)
+    # REQ-HOM-136: Symptome als eigener Import-Datensatz.
+    symptom_entries: list[dict] = field(default_factory=list)
     skipped: int = 0
     rejected: int = 0
     errors: list[str] = field(default_factory=list)
 
     @property
     def imported(self) -> int:
-        return len(self.drinks) + len(self.readings) + len(self.lab_readings)
+        return (
+            len(self.drinks)
+            + len(self.readings)
+            + len(self.lab_readings)
+            + len(self.symptom_entries)
+        )
 
 
 def _existing_drink_keys(existing: list[dict]) -> set[tuple[str, int]]:
@@ -546,6 +568,8 @@ def plan_import(
     existing_readings: list[dict] | None = None,
     existing_lab_readings: list[dict] | None = None,
     lab_custom_markers: list[dict] | None = None,
+    existing_symptom_entries: list[dict] | None = None,
+    symptom_custom: list[dict] | None = None,
 ) -> ImportPlan:
     """Plant den Import HA-frei: parst, prüft und filtert Duplikate.
 
@@ -638,6 +662,20 @@ def plan_import(
                 continue
             seen.add(key)
             plan.readings.append(record)
+    elif resolved == "symptoms":
+        seen_symptoms = _existing_symptom_keys(existing_symptom_entries or [])
+        for line_no, cells in zip(lines, rows, strict=True):
+            record = _parse_symptom_row(cells, symptom_custom)
+            if isinstance(record, str):
+                plan.rejected += 1
+                plan.errors.append(_row_error(line_no, record))
+                continue
+            key = (record["ts"], record["symptom_key"], record["intensity"])
+            if key in seen_symptoms:
+                plan.skipped += 1
+                continue
+            seen_symptoms.add(key)
+            plan.symptom_entries.append(record)
     else:
         seen_drinks = _existing_drink_keys(existing_drinks or [])
         for line_no, cells in zip(lines, rows, strict=True):
@@ -653,6 +691,74 @@ def plan_import(
             seen_drinks.add(key)
             plan.drinks.append(record)
     return plan
+
+
+def _parse_symptom_row(cells: list[str], custom: list[dict] | None) -> dict | str:
+    """Symptom-Zeile → Record-Dict oder stabiler Fehlergrund (str).
+
+    Positions-Konvention der exportierten Datei (``exporter._SYMPTOMS_HEADER``):
+    ``0 zeitstempel``, ``1 person``, ``2 symptom``, ``3 intensitaet``,
+    ``4 notiz``, ``5 erfasst_am``, ``6 voided_at``, ``7 void_reason``.
+    ``voided_at`` wird bewusst nicht importiert (gelöschte Zeilen bleiben
+    gelöscht — dieselbe Regel wie bei den Laborwerten, REQ-HOM-129).
+    """
+    if len(cells) < 4:
+        return REASON_TOO_FEW_COLUMNS
+    ts = _norm_ts(cells[0]) or str(cells[0] or "").strip()
+    if not ts:
+        return REASON_INVALID_TIMESTAMP
+    raw_key = str(cells[2] or "").strip()
+    resolved = resolve_symptom(raw_key, custom) if raw_key else None
+    if resolved is None:
+        return REASON_INVALID_SYMPTOM
+    symptom_key, _definition = resolved
+    try:
+        intensity = _to_int(cells[3])
+    except ValueError:
+        return REASON_INVALID_INTENSITY
+    if intensity < SYMPTOM_INTENSITY_MIN or intensity > SYMPTOM_INTENSITY_MAX:
+        return REASON_INVALID_INTENSITY
+    note = (cells[4] or "").strip()[:SYMPTOM_NOTE_MAX_LEN] or None
+    created_at = (cells[5] or "").strip() if len(cells) > 5 else ""
+    return {
+        "ts": ts,
+        "symptom_key": symptom_key,
+        "intensity": intensity,
+        "note": note,
+        "src": "import",
+        "created_at": created_at or ts,
+    }
+
+
+def _existing_symptom_keys(existing: list[dict]) -> set[tuple[str, str, int]]:
+    """Duplikat-Schlüssel bestehender Symptom-Einträge: ``(ts, key, intensity)``."""
+    keys: set[tuple[str, str, int]] = set()
+    for item in existing:
+        if not isinstance(item, dict):
+            continue
+        ts = _norm_ts(item.get("ts")) or str(item.get("ts") or "")
+        key = str(item.get("symptom_key") or "")
+        try:
+            intensity = int(item.get("intensity") or 0)
+        except (TypeError, ValueError):
+            intensity = 0
+        keys.add((ts, key, intensity))
+    return keys
+
+
+def _entry_symptom_custom(hass: HomeAssistant, entry_id: str) -> list[dict] | None:
+    """`entry.options["symptom_custom"]` einer Person (REQ-HOM-136)."""
+    try:
+        entries = hass.config_entries.async_entries(DOMAIN)
+    except (AttributeError, TypeError):
+        return None
+    for config_entry in entries:
+        if getattr(config_entry, "entry_id", None) != entry_id:
+            continue
+        options = getattr(config_entry, "options", None)
+        custom = options.get(OPTION_SYMPTOM_CUSTOM) if hasattr(options, "get") else None
+        return custom if isinstance(custom, list) else None
+    return None
 
 
 def _entry_lab_custom_markers(hass: HomeAssistant, entry_id: str) -> list[dict] | None:
@@ -693,6 +799,7 @@ async def async_import_csv(
     call: ServiceCall | None = None,
     audit_limit: int = DEFAULT_AUDIT_LIMIT,
     lab_custom_markers: list[dict] | None = None,
+    symptom_custom: list[dict] | None = None,
     *,
     filename: str | None = None,
     content: str | None = None,
@@ -769,6 +876,8 @@ async def async_import_csv(
     entry = store.entry(entry_id)
     if lab_custom_markers is None:
         lab_custom_markers = _entry_lab_custom_markers(hass, entry_id)
+    if symptom_custom is None:
+        symptom_custom = _entry_symptom_custom(hass, entry_id)
 
     # Parsen/Planen im Executor: ein 2-MiB-Upload darf den Event-Loop nicht
     # blockieren (Risiko aus #72).
@@ -780,6 +889,8 @@ async def async_import_csv(
             entry.get("readings", []),
             existing_lab_readings=entry.get("lab_readings", []),
             lab_custom_markers=lab_custom_markers,
+            existing_symptom_entries=entry.get("symptom_entries", []),
+            symptom_custom=symptom_custom,
         )
 
     plan = await hass.async_add_executor_job(_plan)
@@ -791,6 +902,18 @@ async def async_import_csv(
             drink["ml"],
             drink["type"],
             drink["src"],
+            actor=actor,
+            audit_limit=audit_limit,
+        )
+    for symptom in plan.symptom_entries:
+        await store.add_symptom(
+            entry_id,
+            symptom["ts"],
+            symptom["symptom_key"],
+            symptom["intensity"],
+            note=symptom.get("note"),
+            src=symptom.get("src") or "import",
+            created_ts_iso=symptom.get("created_at"),
             actor=actor,
             audit_limit=audit_limit,
         )
@@ -820,7 +943,7 @@ async def async_import_csv(
             entry_id, groups, actor=actor, audit_limit=audit_limit
         )
         written_labs = len(written_ids)
-    imported = len(plan.drinks) + len(plan.readings) + written_labs
+    imported = len(plan.drinks) + len(plan.readings) + written_labs + len(plan.symptom_entries)
     skipped = plan.skipped + (planned_labs - written_labs)
     signal_refresh(hass, entry_id)
 

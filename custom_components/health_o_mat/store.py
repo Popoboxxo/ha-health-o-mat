@@ -60,6 +60,12 @@ _LOGGER = logging.getLogger(__name__)
 _WELLBEING_HISTORY_LIMIT = 100
 
 
+#: Schlüssel, die `clear_inputs()` leert (nur Blutdruck-Eingaben, REQ-HOM-104).
+#: `inputs` teilt sich seit REQ-HOM-136 mit dem Symptom-Entwurf
+#: (`symptom_picker`/`symptom_intensity`), der hier NICHT gelöscht werden darf.
+_BP_INPUT_KEYS: tuple[str, ...] = ("sys", "dia", "pulse", "note")
+
+
 def _now_iso() -> str:
     """Aktueller Zeitpunkt als ISO-String (HA-Zeitzone)."""
     return dt_util.now().isoformat()
@@ -1154,8 +1160,16 @@ class HealthOMatStore:
         await self._async_save()
 
     async def clear_inputs(self, entry_id: str) -> None:
-        """Alle BP-Eingaben leeren (nach save_measurement)."""
-        self.entry(entry_id)["inputs"] = {}
+        """BP-Eingaben leeren (nach save_measurement).
+
+        Bewusst NUR die Blutdruck-Schlüssel: `inputs` ist seit REQ-HOM-136 auch
+        der Speicher für den Symptom-Picker/Intensitäts-Entwurf. Ein blankes
+        ``inputs = {}`` (der frühere Stand) würde diese Entwürfe bei jeder
+        Blutdruck-Speicherung mitlöschen.
+        """
+        inputs = self.entry(entry_id).setdefault("inputs", {})
+        for key in _BP_INPUT_KEYS:
+            inputs.pop(key, None)
         await self._async_save()
 
     def pending_note(self, entry_id: str) -> str:
@@ -1360,12 +1374,13 @@ class HealthOMatStore:
     def active_symptom_entries(self, entry_id: str) -> list[dict]:
         """Nur nicht-gelöschte Symptom-Ereignisse, chronologisch (nach `ts`).
 
-        Sortierung wie die Wohlbefinden-Spiegel: `ts` aufsteigend, Tiebreaker
-        `created_at` — der letzte Eintrag ist der zeitlich neueste, nicht der
-        zuletzt erfasste (REQ-HOM-120).
+        Sortiert auf dem UTC-Instant (`_event_chrono_key`), nicht lexikografisch:
+        `…+02:00` und `…Z` sind derselbe Moment trotz abweichender Zeichenfolge
+        (REQ-HOM-120). Der letzte Eintrag ist der zeitlich neueste, nicht der
+        zuletzt erfasste.
         """
         active = _active_items(self.entry(entry_id).get("symptom_entries"))
-        return sorted(active, key=_event_chrono_key)
+        return sorted(active, key=symptom_chrono_key)
 
     def last_active_symptom(self, entry_id: str) -> dict | None:
         """Zeitlich letztes aktives Symptom-Ereignis (None = keines)."""
@@ -1706,6 +1721,9 @@ def _event_chrono_key(item: dict) -> tuple[datetime, datetime]:
 # Öffentlicher Alias: auch `ws_api._labs_block` sortiert den Laborverlauf damit —
 # ein zweiter (abweichender) Sortierpfad wäre eine Fehlerquelle.
 lab_reading_chrono_key = _event_chrono_key
+# Dasselbe für Symptome (REQ-HOM-136): Sensor und Panel-Payload nutzen diesen
+# Schlüssel, damit Offset-/DST-Mischbestände identisch sortieren.
+symptom_chrono_key = _event_chrono_key
 
 
 def _sync_wellbeing_mirrors(entry: dict) -> None:

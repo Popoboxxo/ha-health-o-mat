@@ -7331,3 +7331,65 @@ def test_req_hom_136_settings_accept_active_hours_and_disclaimer():
         "symptom_active_hours": 36,
         "symptom_hide_panel_disclaimer": True,
     }
+
+
+def test_req_hom_136_add_symptom_websocket_reports_ambiguous_name():
+    """[REQ-HOM-136] Mehrdeutiger Name → `symptom_ambiguous` über WS."""
+    store = _write_store()
+    store.add_symptom = AsyncMock()
+    entry = _entry(
+        "e1",
+        options={
+            "symptom_custom": [
+                {"key": "tinnitus_a", "name": "Ohrgeräusch"},
+                {"key": "tinnitus_b", "name": "Ohrgeräusch"},
+            ]
+        },
+    )
+    hass = _write_hass(store, [entry])
+    connection = FakeConnection()
+
+    asyncio.run(
+        ws_api.websocket_add_symptom(
+            hass,
+            connection,
+            {
+                "id": 48,
+                "type": ws_api.COMMAND_ADD_SYMPTOM,
+                "entry_id": "e1",
+                "symptom": "Ohrgeräusch",
+                "intensity": 4,
+            },
+        )
+    )
+
+    _assert_ws_error(
+        connection,
+        48,
+        "symptom_ambiguous",
+        {"symptom": "Ohrgeräusch"},
+        ha_code="invalid_format",
+    )
+    store.add_symptom.assert_not_awaited()
+
+
+def test_req_hom_136_panel_data_symptom_history_sorts_by_instant(monkeypatch):
+    """[REQ-HOM-136] `panel_data.symptoms.history` sortiert auf dem Instant."""
+    data = {
+        "e1": {
+            "person": "Caro",
+            "symptom_entries": [
+                {"ts": "2026-12-05T11:00:00+02:00", "symptom_key": "headache", "intensity": 5},
+                {"ts": "2026-12-05T10:30:00+00:00", "symptom_key": "nausea", "intensity": 6},
+            ],
+        }
+    }
+    entry = _entry("e1")
+    hass = _panel_hass(data, entry, [], monkeypatch)
+
+    payload = ws_api.build_panel_data(hass, "e1", NOW)
+
+    assert [item["symptom_key"] for item in payload["symptoms"]["history"]] == [
+        "nausea",
+        "headache",
+    ]

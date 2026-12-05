@@ -21,6 +21,7 @@ from .const import (
     OPTION_SYMPTOM_CUSTOM,
 )
 from .entity import HealthOMatEntity
+from .store import symptom_chrono_key
 
 
 async def async_setup_entry(hass, entry, async_add_entities) -> None:
@@ -717,13 +718,16 @@ class SymptomLastSensor(HealthOMatSymptomSensor):
         super().__init__(coordinator, entry, store, "sensor_symptom_last")
 
     def _last(self) -> dict | None:
+        """Jüngster Eintrag — verglichen auf dem Instant, nicht auf dem String.
+
+        `…+02:00` und `…Z` beschreiben denselben Moment trotz abweichender
+        Zeichenfolge; ein reiner Stringvergleich liefert bei Offset-Mischbestand
+        den falschen "letzten" Eintrag.
+        """
         entries = [item for item in self._entries() if isinstance(item, dict)]
         if not entries:
             return None
-        return max(
-            entries,
-            key=lambda item: (str(item.get("ts") or ""), str(item.get("created_at") or "")),
-        )
+        return max(entries, key=symptom_chrono_key)
 
     @property
     def native_value(self) -> str | None:

@@ -290,6 +290,8 @@ import_csv:
               value: "drinks"
             - label: Blutdruck
               value: "blood_pressure"
+            - label: Symptome
+              value: "symptoms"
             - label: Laborwerte
               value: "lab_values"
 

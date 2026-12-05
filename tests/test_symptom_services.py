@@ -278,3 +278,26 @@ def test_req_hom_136_add_symptom_schema_requires_symptom_and_intensity():
         schema({"intensity": 7})
     with pytest.raises(vol.Invalid):
         schema({"symptom": "headache"})
+
+
+def test_req_hom_136_add_symptom_ambiguous_name_raises_ambiguous_code():
+    """[REQ-HOM-136] Mehrdeutiger Name → `symptom_ambiguous` (nicht `unknown`)."""
+    store = MagicMock()
+    store.add_symptom = AsyncMock()
+    hass = MagicMock()
+    registered, _schemas = _wire(
+        hass,
+        store,
+        options={
+            "symptom_custom": [
+                {"key": "tinnitus_a", "name": "Ohrgeräusch"},
+                {"key": "tinnitus_b", "name": "Ohrgeräusch"},
+            ]
+        },
+    )
+
+    with pytest.raises(ServiceValidationError) as exc:
+        _run(registered["add_symptom"](_make_call({"symptom": "Ohrgeräusch", "intensity": 4})))
+
+    assert exc.value.translation_key == "symptom_ambiguous"
+    store.add_symptom.assert_not_awaited()

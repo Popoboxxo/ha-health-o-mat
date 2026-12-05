@@ -516,6 +516,22 @@ export const PANEL_CSS = `
   .history-filter .chip:focus-visible { outline: 3px solid var(--primary-color, #03a9f4); outline-offset: 2px; }
   .history-list { list-style: none; margin: 0; padding: 0;
     display: flex; flex-direction: column; }
+  /* Symptome (REQ-HOM-136): Kachelzeile + Häufigkeitstabelle + Hinweis. */
+  .kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 8px; margin: 0 0 12px; }
+  .kpi { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px;
+    border-radius: 10px; background: var(--secondary-background-color, rgba(0,0,0,.04)); }
+  .kpi-value { font-size: 1.25rem; font-weight: 700; line-height: 1.2; }
+  .kpi-label { font-size: .72rem; color: var(--secondary-text-color, #727272); }
+  .data-table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+  .data-table th, .data-table td { text-align: left; padding: 6px 8px;
+    border-bottom: 1px solid var(--divider-color, rgba(0,0,0,.08)); }
+  .data-table th { font-weight: 600; color: var(--secondary-text-color, #727272); }
+  .data-table tr:last-child td { border-bottom: none; }
+  .disclaimer { margin-bottom: 10px; padding: 8px 10px; border-radius: 8px;
+    background: var(--secondary-background-color, rgba(0,0,0,.04)); }
+  .small { font-size: .78rem; }
+  .symptom-active { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
   .history-item { display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
     min-width: 0; padding: 8px 0;
     border-bottom: 1px solid var(--divider-color, rgba(0,0,0,.08)); }

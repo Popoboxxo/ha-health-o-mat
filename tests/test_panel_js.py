@@ -5157,3 +5157,20 @@ def test_req_hom_136_panel_admin_renders_symptom_settings():
     assert 'data-field="symptom-custom-name"' in admin
     assert 'data-action="symptom-custom-add"' in admin
     assert 'data-action="symptom-custom-remove"' in admin
+
+
+def test_req_hom_136_panel_can_undo_symptoms_from_history_or_active():
+    """[REQ-HOM-136] `_canUndo` kennt Symptome (kein Fallthrough auf Wohlbefinden)."""
+    panel = (_WWW_DIR / "health-o-mat-panel.js").read_text(encoding="utf-8")
+
+    assert 'kind === "symptoms"' in panel
+    assert "block.history" in panel
+    assert "block.active" in panel
+
+
+def test_req_hom_136_panel_css_defines_symptom_classes():
+    """[REQ-HOM-136] Die neuen Symptom-Klassen sind im Panel-CSS definiert."""
+    base = (_WWW_DIR / "health-o-mat-panel-base.js").read_text(encoding="utf-8")
+
+    for selector in (".kpi-row", ".kpi-value", ".kpi-label", ".data-table", ".disclaimer"):
+        assert selector in base, f"{selector} fehlt im Panel-CSS"

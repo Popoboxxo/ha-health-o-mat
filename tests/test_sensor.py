@@ -1484,3 +1484,24 @@ def test_req_hom_136_symptom_last_sensor_is_empty_without_entries(monkeypatch):
 
     assert entity.native_value is None
     assert entity.extra_state_attributes == {}
+
+
+def test_req_hom_136_symptom_last_sensor_sorts_by_instant(monkeypatch):
+    """[REQ-HOM-136] Der „letzte" Eintrag wird auf dem Instant bestimmt."""
+    monkeypatch.setattr(sensor_module.dt_util, "now", lambda: _SYMPTOM_NOW)
+    data = {
+        "e1": {
+            "symptom_entries": [
+                {"ts": "2026-12-05T11:00:00+02:00", "symptom_key": "headache", "intensity": 5},
+                {"ts": "2026-12-05T10:30:00+00:00", "symptom_key": "nausea", "intensity": 6},
+            ]
+        }
+    }
+    store = _fake_store(data)
+    entry = MagicMock()
+    entry.entry_id = "e1"
+    entry.options = {}
+
+    entity = sensor_module.SymptomLastSensor(MagicMock(), entry, store)
+
+    assert entity.native_value == "nausea"

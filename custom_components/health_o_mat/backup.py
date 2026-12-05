@@ -80,7 +80,12 @@ def _entry_counts(entry: Any) -> dict[str, dict[str, int]]:
 
 
 def _archive_counts(archive_data: dict | None) -> dict[str, Any]:
-    """Zähler des Archiv-Stores (drinks/readings) je Person."""
+    """Zähler des Archiv-Stores je Person (drinks/readings/symptom_entries).
+
+    Symptome wandern seit REQ-HOM-136 mit der gemeinsamen Retention ins Archiv
+    (Entscheidung D8); ohne sie hier würden `backup_summary` und der
+    Datensatz-Flag sie fälschlich als "nicht gesichert" melden.
+    """
     if not isinstance(archive_data, dict):
         return {}
     entries = archive_data.get("entries", {})
@@ -92,6 +97,7 @@ def _archive_counts(archive_data: dict | None) -> dict[str, Any]:
         counts[str(entry_id)] = {
             "drinks": _list_counts(data.get("drinks")),
             "readings": _list_counts(data.get("readings")),
+            "symptom_entries": _list_counts(data.get("symptom_entries")),
         }
     return counts
 

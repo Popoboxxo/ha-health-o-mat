@@ -2858,3 +2858,37 @@ def test_req_hom_136_retention_moves_symptoms_to_archive(mock_store_fixture):
     _async_test(archive.async_load())
     _async_test(archive.append_archive("e1", [], [], [old]))
     assert archive.entry("e1")["symptom_entries"][0]["symptom_key"] == "headache"
+
+
+def test_req_hom_136_clear_inputs_keeps_symptom_draft(mock_store_fixture):
+    """[REQ-HOM-136] BP-Speichern leert nur BP-Felder, nicht den Symptom-Entwurf."""
+    store, _ = mock_store_fixture
+    _async_test(store.async_load())
+    _async_test(store.set_inputs("e1", "sys", 120))
+    _async_test(store.set_inputs("e1", "dia", 80))
+    _async_test(store.set_inputs("e1", "pulse", 60))
+    _async_test(store.set_inputs("e1", "note", "morgens"))
+    _async_test(store.set_inputs("e1", "symptom_picker", "nausea"))
+    _async_test(store.set_inputs("e1", "symptom_intensity", 8))
+
+    _async_test(store.clear_inputs("e1"))
+
+    inputs = store.inputs("e1")
+    for key in ("sys", "dia", "pulse", "note"):
+        assert key not in inputs, f"{key} hätte geleert werden müssen"
+    assert inputs["symptom_picker"] == "nausea"
+    assert inputs["symptom_intensity"] == 8
+
+
+def test_req_hom_136_active_symptom_entries_sort_by_instant(mock_store_fixture):
+    """[REQ-HOM-136] Sortierung auf dem Instant — Offset-Drift darf nicht siegen."""
+    store, _ = mock_store_fixture
+    _async_test(store.async_load())
+    # 11:00+02:00 = 09:00Z (älter); 10:30Z ist neuer, sortiert aber als String davor.
+    _async_test(store.add_symptom("e1", "2026-12-05T11:00:00+02:00", "headache", 5))
+    _async_test(store.add_symptom("e1", "2026-12-05T10:30:00+00:00", "nausea", 6))
+
+    ordered = store.active_symptom_entries("e1")
+
+    assert [item["symptom_key"] for item in ordered] == ["headache", "nausea"]
+    assert store.last_active_symptom("e1")["symptom_key"] == "nausea"

@@ -63,6 +63,7 @@ from .const import (
     OPTION_WELLBEING_CONFIRM,
     SYMPTOM_INTENSITY_MAX,
     SYMPTOM_INTENSITY_MIN,
+    SYMPTOM_NOTE_MAX_LEN,
     WELLBEING_IMAGES_OPTION,
     WELLBEING_STATES,
 )
@@ -70,7 +71,7 @@ from .entity import effective_person, signal_refresh
 from .frontend import shared_data
 from .importer import list_import_files as _list_import_files
 from .panel import OPTION_ENABLE_SIDEBAR_PANEL
-from .store import HealthOMatStore, lab_reading_chrono_key
+from .store import HealthOMatStore, lab_reading_chrono_key, symptom_chrono_key
 from .ui_store import HealthOMatUiStore
 
 try:  # HA-Kernkomponente; Import bleibt tolerant, damit das Paket auch ohne
@@ -712,13 +713,13 @@ def _symptoms_block(entry: Any, data: dict, now: datetime) -> dict[str, Any]:
     active_hours = logic.symptom_active_hours_from_options(options)
     reset_hour = _as_int(options.get("daily_reset_hour"), 0)
 
+    # Sortierung auf dem INSTANT, nicht lexikografisch auf dem String:
+    # `…+02:00` und `…Z` beschreiben denselben Moment trotz abweichender
+    # Zeichenfolge (Offset-/DST-Falle, siehe `_history_instant`).
     history: list[dict[str, Any]] = []
     for item in sorted(
         (item for item in entries if isinstance(item, Mapping)),
-        key=lambda item: (
-            str(item.get("ts") or ""),
-            str(item.get("created_at") or ""),
-        ),
+        key=symptom_chrono_key,
         reverse=True,
     )[:SYMPTOM_HISTORY_LIMIT]:
         history.append(
@@ -1359,7 +1360,7 @@ async def async_register_ws_api(hass: HomeAssistant) -> None:
                 # den stabilen Code `invalid_intensity` statt einer generischen
                 # Schema-Meldung (Muster `add_symptom`-Service).
                 vol.Required("intensity"): vol.Coerce(float),
-                vol.Optional("note"): str,
+                vol.Optional("note"): vol.All(str, vol.Length(max=SYMPTOM_NOTE_MAX_LEN)),
                 vol.Optional("ts"): str,
             },
         ),
@@ -2208,8 +2209,8 @@ async def websocket_add_symptom(hass: HomeAssistant, connection: Any, msg: dict[
         return
     options = _entry_options(hass, entry_id)
     raw_symptom = msg.get("symptom")
-    resolved = logic.resolve_symptom(raw_symptom, options.get(OPTION_SYMPTOM_CUSTOM))
-    if resolved is None:
+    candidates = logic.resolve_symptom_candidates(raw_symptom, options.get(OPTION_SYMPTOM_CUSTOM))
+    if not candidates:
         errors.send_ws_error(
             connection,
             msg["id"],
@@ -2218,7 +2219,16 @@ async def websocket_add_symptom(hass: HomeAssistant, connection: Any, msg: dict[
             {"symptom": raw_symptom},
         )
         return
-    symptom_key, _definition = resolved
+    if len(candidates) > 1:
+        errors.send_ws_error(
+            connection,
+            msg["id"],
+            ERR_INVALID_FORMAT,
+            "symptom_ambiguous",
+            {"symptom": raw_symptom},
+        )
+        return
+    symptom_key = candidates[0]
     try:
         intensity_value = float(msg.get("intensity"))
     except (TypeError, ValueError):

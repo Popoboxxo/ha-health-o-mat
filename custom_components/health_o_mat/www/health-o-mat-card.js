@@ -376,6 +376,12 @@ const CARD_CSS = `
   .row .emoji { font-size: 1.6rem; line-height: 1; }
   .row .label { flex: 1; min-width: 0; }
   .row .sub { font-size: .8rem; color: var(--secondary-text-color, #727272); }
+  .row-title { font-weight: 600; }
+  .row-values { display: flex; flex-wrap: wrap; gap: 10px; font-size: .82rem; }
+  .row .muted, .muted { color: var(--secondary-text-color, #727272); }
+  .chip { padding: 4px 9px; border-radius: 999px; font-size: .78rem;
+    background: var(--secondary-background-color, rgba(0,0,0,.06)); }
+  .symptom-active { display: flex; flex-wrap: wrap; gap: 6px; }
   .row .score { margin-left: auto; font-weight: 700; font-size: .95rem;
     color: var(--primary-color, #03a9f4); white-space: nowrap; }
   .wb-trend { width: 100%; }
@@ -1282,7 +1288,9 @@ class HealthOMatCard extends HTMLElement {
   _areas() {
     // Backwards compatible: a missing `areas` payload (old backend) or a
     // missing individual key means "enabled" — only an explicit false hides.
-    const base = { drink: true, bp: true, wellbeing: true };
+    // `symptoms` (and `labs`, unused here) must be listed: iterating only the
+    // keys of `base` would silently drop a newly added area.
+    const base = { drink: true, bp: true, wellbeing: true, symptoms: true, labs: true };
     const raw = this._data && this._data.areas;
     if (raw && typeof raw === "object") {
       for (const key of Object.keys(base)) {

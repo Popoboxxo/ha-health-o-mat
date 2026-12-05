@@ -1072,6 +1072,23 @@ def match_symptom_candidates(text: Any, symptoms: Mapping[str, dict]) -> list[st
     ]
 
 
+def resolve_symptom_candidates(raw_key: Any, custom: Any = None) -> list[str]:
+    """Alle Kandidaten zu `raw_key` (leer = kein Treffer).
+
+    Trennt "unbekannt" (leere Liste) von "mehrdeutig" (>1), damit die
+    Aufrufer den korrekten Katalog-Code melden können.
+    """
+    if raw_key is None:
+        return []
+    symptoms = effective_symptoms(custom)
+    text = str(raw_key).strip()
+    if not text:
+        return []
+    if text.lower() in symptoms:
+        return [text.lower()]
+    return match_symptom_candidates(text, symptoms)
+
+
 def resolve_symptom(raw_key: Any, custom: Any = None) -> tuple[str, dict] | None:
     """Symptom-Schlüssel auflösen: Key -> Katalog/Custom-Name/Alias -> Slug.
 

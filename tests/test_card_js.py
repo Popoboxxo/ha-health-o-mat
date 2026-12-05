@@ -3548,3 +3548,22 @@ def test_req_hom_136_card_respects_symptom_filter():
 
     assert "configNorm().symptoms" in catalog
     assert "filter.includes(entry.key)" in catalog
+
+
+def test_req_hom_136_card_areas_include_symptoms():
+    """[REQ-HOM-136] `_areas()` kennt `symptoms` — sonst rendert der Block nie."""
+    text = _card_source()
+    areas = _js_method_block(text, "_areas")
+
+    assert "symptoms" in areas, (
+        "ohne `symptoms` in der `base`-Map bleibt areas.symptoms undefined und "
+        "der Symptom-Block wird nie gerendert"
+    )
+
+
+def test_req_hom_136_card_css_defines_symptom_classes():
+    """[REQ-HOM-136] Die Symptom-Markup-Klassen sind im Karten-CSS definiert."""
+    text = _card_source()
+
+    for selector in (".chip", ".row-values", ".symptom-active", ".row .muted"):
+        assert selector in text, f"{selector} fehlt im Karten-CSS"
