@@ -1916,3 +1916,63 @@ def test_req_hom_136_persons_filter_accepts_explicit_person_map_target():
 
     assert plan.errors == [], plan.errors
     assert plan.counts["t-caro"]["symptoms"]["added"] == 1
+
+
+def test_req_hom_136_restore_unions_hidden_and_keeps_favorite_order():
+    """[REQ-HOM-136] Katalog-Kuration überlebt einen Restore.
+
+    `hidden` unioniert (mehr ausblenden ist die sichere Richtung), `favorites`
+    behält die Reihenfolge des Backups.
+    """
+    document = {
+        "format": backup_module.BACKUP_FORMAT,
+        "version": backup_module.BACKUP_VERSION,
+        "schema": 6,
+        "persons": {"src-a": "Caro"},
+        "entries": {"src-a": {"person": "Caro", "symptom_entries": []}},
+        "symptom_options": {
+            "src-a": {
+                "symptom_custom": [],
+                "symptom_hidden": ["nausea"],
+                "symptom_favorites": ["fever", "headache"],
+            }
+        },
+    }
+
+    plan = restore.plan_restore(
+        document,
+        {"t-caro": {"person": "Caro"}},
+        mode="merge",
+        datasets=["symptoms"],
+        current_symptom_custom={},
+        symptom_options=document["symptom_options"],
+    )
+
+    assert plan.errors == [], plan.errors
+    assert plan.symptom_hidden_by_target["t-caro"] == ["nausea"]
+    assert plan.symptom_favorites_by_target["t-caro"] == ["fever", "headache"]
+
+
+def test_req_hom_136_restore_ignores_missing_or_broken_curation():
+    """[REQ-HOM-136] Alte Backups ohne Kuration bleiben ladbar."""
+    document = {
+        "format": backup_module.BACKUP_FORMAT,
+        "version": backup_module.BACKUP_VERSION,
+        "schema": 6,
+        "persons": {"src-a": "Caro"},
+        "entries": {"src-a": {"person": "Caro", "symptom_entries": []}},
+        "symptom_options": {"src-a": {"symptom_custom": []}},
+    }
+
+    plan = restore.plan_restore(
+        document,
+        {"t-caro": {"person": "Caro"}},
+        mode="merge",
+        datasets=["symptoms"],
+        current_symptom_custom={},
+        symptom_options=document["symptom_options"],
+    )
+
+    assert plan.errors == [], plan.errors
+    assert "t-caro" not in plan.symptom_hidden_by_target
+    assert "t-caro" not in plan.symptom_favorites_by_target

@@ -59,6 +59,8 @@ from .const import (
     OPTION_LAB_REF_OVERRIDES,
     OPTION_SYMPTOM_ACTIVE_HOURS,
     OPTION_SYMPTOM_CUSTOM,
+    OPTION_SYMPTOM_FAVORITES,
+    OPTION_SYMPTOM_HIDDEN,
     OPTION_SYMPTOM_HIDE_DISCLAIMER,
     OPTION_WELLBEING_CONFIRM,
     SYMPTOM_INTENSITY_MAX,
@@ -236,6 +238,8 @@ SETTINGS_KEYS: tuple[str, ...] = (
     OPTION_LAB_HIDE_PANEL_DISCLAIMER,
     OPTION_SYMPTOM_ACTIVE_HOURS,
     OPTION_SYMPTOM_CUSTOM,
+    OPTION_SYMPTOM_FAVORITES,
+    OPTION_SYMPTOM_HIDDEN,
     OPTION_SYMPTOM_HIDE_DISCLAIMER,
 )
 
@@ -335,6 +339,9 @@ SETTINGS_SCHEMA = vol.Schema(
             vol.Range(min=MIN_SYMPTOM_ACTIVE_HOURS, max=MAX_SYMPTOM_ACTIVE_HOURS),
         ),
         vol.Optional(OPTION_SYMPTOM_CUSTOM): list,
+        # Katalog-Sichtbarkeit/Favoriten (REQ-HOM-136): reine Anzeige-Filter.
+        vol.Optional(OPTION_SYMPTOM_HIDDEN): list,
+        vol.Optional(OPTION_SYMPTOM_FAVORITES): list,
         # Panel-Disclaimer-Schalter (REQ-HOM-125): strikt bool, kein Coerce.
         vol.Optional(OPTION_LAB_HIDE_PANEL_DISCLAIMER): _strict_bool,
         vol.Optional("sys_threshold"): vol.All(
@@ -691,6 +698,19 @@ def _wellbeing_history(items: Any, images: dict[str, str] | None = None) -> list
 SYMPTOM_HISTORY_LIMIT = 100
 
 
+def _symptom_catalog_order(symptoms: Mapping[str, dict], picker_order: list[str]) -> list[str]:
+    """Katalog-Keys in Anzeige-Reihenfolge, aber VOLLSTÄNDIG.
+
+    `picker_order` enthält nur die sichtbaren Keys (Favoriten zuerst). Für die
+    Panel-Daten brauchen wir zusätzlich die ausgeblendeten, damit die UI den
+    Ausblend-Zustand darstellen kann und Historien-Namen auflösbar bleiben —
+    die kommen hinter die sichtbaren, in ihrer ursprünglichen Reihenfolge.
+    """
+    ordered = [key for key in picker_order if key in symptoms]
+    ordered.extend(key for key in symptoms if key not in ordered)
+    return ordered
+
+
 def _symptom_label(symptom_key: Any, symptoms: Mapping[str, dict]) -> str | None:
     """Anzeigename eines Symptoms (Katalog/Custom) für Panel und Karte."""
     definition = symptoms.get(str(symptom_key or ""))
@@ -709,7 +729,18 @@ def _symptoms_block(entry: Any, data: dict, now: datetime) -> dict[str, Any]:
     sichtbar.
     """
     options = getattr(entry, "options", None) or {}
-    symptoms = logic.effective_symptoms(options.get(OPTION_SYMPTOM_CUSTOM))
+    custom = options.get(OPTION_SYMPTOM_CUSTOM)
+    # `symptoms` is the RESOLUTION view (labels for existing history); the
+    # picker order comes from the DISPLAY view. Keeping them apart is what lets
+    # a hidden symptom keep its name in the history.
+    symptoms = logic.effective_symptoms(custom)
+    picker_order = logic.symptom_picker_options(
+        custom, options.get(OPTION_SYMPTOM_HIDDEN), options.get(OPTION_SYMPTOM_FAVORITES)
+    )
+    hidden_keys = set(logic.normalize_symptom_hidden(options.get(OPTION_SYMPTOM_HIDDEN), custom))
+    favorite_keys = set(
+        logic.normalize_symptom_favorites(options.get(OPTION_SYMPTOM_FAVORITES), custom)
+    )
     entries = data.get("symptom_entries") or []
     active_hours = logic.symptom_active_hours_from_options(options)
     reset_hour = _as_int(options.get("daily_reset_hour"), 0)
@@ -739,16 +770,22 @@ def _symptoms_block(entry: Any, data: dict, now: datetime) -> dict[str, Any]:
         "scale_min": SYMPTOM_INTENSITY_MIN,
         "scale_max": SYMPTOM_INTENSITY_MAX,
         "active_window_hours": active_hours,
+        # The catalog is ordered for the PICKER (favorites first, hidden last);
+        # every entry still carries its name so history labels resolve, and
+        # `hidden`/`favorite` let the UI render the curation state.
         "catalog": [
             {
                 "key": key,
-                "name": definition.get("name_de") or definition.get("name"),
-                "name_en": definition.get("name_en") or definition.get("name"),
-                "icon": definition.get("icon"),
-                "is_custom": bool(definition.get("is_custom")),
+                "name": symptoms[key].get("name_de") or symptoms[key].get("name"),
+                "name_en": symptoms[key].get("name_en") or symptoms[key].get("name"),
+                "icon": symptoms[key].get("icon"),
+                "is_custom": bool(symptoms[key].get("is_custom")),
+                "hidden": key in hidden_keys,
+                "favorite": key in favorite_keys,
             }
-            for key, definition in symptoms.items()
+            for key in _symptom_catalog_order(symptoms, picker_order)
         ],
+        "picker": picker_order,
         "today": logic.symptom_day_load(entries, now, hour=reset_hour),
         "trend": logic.symptom_trend(entries, now),
         "active": logic.symptom_active(entries, now, active_hours),
@@ -765,6 +802,7 @@ def _empty_symptoms_block() -> dict[str, Any]:
         "scale_max": SYMPTOM_INTENSITY_MAX,
         "active_window_hours": logic.symptom_active_hours_from_options(None),
         "catalog": [],
+        "picker": [],
         "today": {"load": 0, "episodes": 0, "max_intensity": 0, "by_symptom": {}},
         "trend": None,
         "active": [],
@@ -2587,11 +2625,34 @@ def build_settings(entry: Any) -> dict[str, Any]:
         OPTION_SYMPTOM_CUSTOM: logic.normalize_symptom_custom(options.get(OPTION_SYMPTOM_CUSTOM)),
         OPTION_SYMPTOM_ACTIVE_HOURS: logic.symptom_active_hours_from_options(options),
         OPTION_SYMPTOM_HIDE_DISCLAIMER: bool(options.get(OPTION_SYMPTOM_HIDE_DISCLAIMER, False)),
+        # Katalog-Sichtbarkeit/Favoriten (REQ-HOM-136): normalisiert gegen den
+        # effektiven Katalog (Katalog + Custom), damit entfernte Keys still
+        # wegfallen statt die Admin-Maske mit Leichen zu füllen.
+        OPTION_SYMPTOM_HIDDEN: logic.normalize_symptom_hidden(
+            options.get(OPTION_SYMPTOM_HIDDEN), options.get(OPTION_SYMPTOM_CUSTOM)
+        ),
+        OPTION_SYMPTOM_FAVORITES: logic.normalize_symptom_favorites(
+            options.get(OPTION_SYMPTOM_FAVORITES), options.get(OPTION_SYMPTOM_CUSTOM)
+        ),
         # Read-only Referenzdaten aus const.py — die Admin-Maske baut daraus die
         # Referenzbereich-Tabelle auf, ohne einen zweiten WS-Request. Kein
         # Options-Schlüssel, wird von `set_settings` ignoriert (nicht in
         # SETTINGS_KEYS) und nie zurückgeschrieben.
         "lab_catalog": {"categories": LAB_CATEGORIES, "markers": LAB_MARKERS},
+        # Read-only Referenz für die Kurations-Tabelle (REQ-HOM-136): der
+        # EFFEKTIVE Katalog (Katalog + Custom), damit die Maske verborgene und
+        # favorisierte Einträge ohne zweiten Request darstellen kann.
+        "symptom_catalog": [
+            {
+                "key": key,
+                "name": definition.get("name_de") or definition.get("name"),
+                "name_de": definition.get("name_de") or definition.get("name"),
+                "is_custom": bool(definition.get("is_custom")),
+            }
+            for key, definition in logic.effective_symptoms(
+                options.get(OPTION_SYMPTOM_CUSTOM)
+            ).items()
+        ],
         # Read-only Anzeige-Einheiten (§7.2): Werkseinstellungen (damit die
         # Admin-Maske „Standard (…)" rendern kann), erlaubte Einheiten ALLER
         # effektiven Marker (einzige Quelle der Anzeige-Selects, F11) und die
@@ -2697,6 +2758,24 @@ def parse_settings_message(
         updates[OPTION_SYMPTOM_CUSTOM] = logic.normalize_symptom_custom(
             raw_symptoms, previous_symptoms
         )
+
+    # Katalog-Sichtbarkeit/Favoriten (REQ-HOM-136). Vor dem Schema-Lauf poppen
+    # und gegen den effektiven Katalog normalisieren; die Custom-Liste kann im
+    # selben Request stecken, deshalb wird sie hier mit aufgelöst.
+    effective_custom = updates.get(OPTION_SYMPTOM_CUSTOM, previous_symptoms)
+    for key, normalizer in (
+        (OPTION_SYMPTOM_HIDDEN, logic.normalize_symptom_hidden),
+        (OPTION_SYMPTOM_FAVORITES, logic.normalize_symptom_favorites),
+    ):
+        if key not in raw:
+            continue
+        raw_values = raw.pop(key)
+        if not isinstance(raw_values, list):
+            _LOGGER.debug(
+                "Health-O-Mat: invalid %s payload type %s", key, type(raw_values).__name__
+            )
+            return {}, _invalid_setting(key)
+        updates[key] = normalizer(raw_values, effective_custom)
 
     if OPTION_LAB_DEFAULT_UNITS in raw:
         # F7: VOR `SETTINGS_SCHEMA(raw)` poppen — sonst überschreibt der

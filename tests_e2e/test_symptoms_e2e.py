@@ -385,3 +385,101 @@ def test_req_hom_136_panel_symptom_tab_renders_and_reports(
         timeout=30,
     )
     assert len(new_ids) == 1
+
+
+def test_req_hom_136_catalog_curation_hides_from_picker_but_keeps_history(
+    hass_base_url, hass_bearer_token, tab_person
+):
+    """[REQ-HOM-136] Ausblenden ist eine Anzeige-Regel, keine Auflösungs-Regel.
+
+    Der Live-Beweis für die Entscheidung: ein ausgeblendetes Symptom verschwindet
+    aus dem Picker, sein Verlaufs-Eintrag behält aber den Namen und
+    `add_symptom` bleibt für bestehende Automatisierungen funktionsfähig.
+    """
+    from e2e_helpers import wait_for
+
+    entry_id = tab_person["entry_id"]
+    slug = tab_person["slug"]
+
+    # 1) Write one headache entry while it is still visible.
+    call_service(
+        hass_base_url,
+        hass_bearer_token,
+        "health_o_mat",
+        "add_symptom",
+        {"symptom": "headache", "intensity": 6, "person": slug},
+        entry_id=entry_id,
+    )
+    wait_for(
+        lambda: [
+            item
+            for item in (_symptoms(entry_id, hass_base_url, hass_bearer_token).get("history") or [])
+            if item.get("symptom_key") == "headache"
+        ],
+        bool,
+        "the headache entry to appear in the panel history",
+        timeout=30,
+    )
+
+    # 2) Hide headache and pin fever as the favorite.
+    ws_command(
+        hass_base_url,
+        hass_bearer_token,
+        {
+            "type": "health_o_mat/set_settings",
+            "entry_id": entry_id,
+            "symptom_hidden": ["headache"],
+            "symptom_favorites": ["fever"],
+        },
+    )
+
+    block = wait_for(
+        lambda: _symptoms(entry_id, hass_base_url, hass_bearer_token),
+        lambda value: "headache" not in (value.get("picker") or []) and bool(value.get("picker")),
+        "the picker to drop the hidden symptom",
+        timeout=30,
+    )
+
+    assert block["picker"][0] == "fever", "der Favorit steht oben"
+    assert "headache" not in block["picker"]
+
+    # The catalog still knows the symptom (so history labels resolve) ...
+    catalog = {item["key"]: item for item in block["catalog"]}
+    assert catalog["headache"]["hidden"] is True
+    assert catalog["fever"]["favorite"] is True
+
+    # ... and the existing entry keeps its display name.
+    headache_history = [item for item in block["history"] if item.get("symptom_key") == "headache"]
+    assert headache_history, "der Eintrag darf nicht verschwinden"
+    assert headache_history[0]["symptom_label"], (
+        "ein ausgeblendetes Symptom muss seinen Verlaufs-Namen behalten"
+    )
+
+    # 3) The write path still accepts it (automations keep working).
+    before = _history_ids(entry_id, hass_base_url, hass_bearer_token)
+    call_service(
+        hass_base_url,
+        hass_bearer_token,
+        "health_o_mat",
+        "add_symptom",
+        {"symptom": "headache", "intensity": 4, "person": slug},
+        entry_id=entry_id,
+    )
+    wait_for(
+        lambda: _history_ids(entry_id, hass_base_url, hass_bearer_token) - before,
+        bool,
+        "add_symptom to keep working for a hidden symptom",
+        timeout=30,
+    )
+
+    # Leave the fixture person clean for later tests in this file.
+    ws_command(
+        hass_base_url,
+        hass_bearer_token,
+        {
+            "type": "health_o_mat/set_settings",
+            "entry_id": entry_id,
+            "symptom_hidden": [],
+            "symptom_favorites": [],
+        },
+    )

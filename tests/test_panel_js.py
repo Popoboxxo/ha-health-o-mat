@@ -5223,3 +5223,21 @@ def test_every_used_ws_command_is_exported():
 
     missing = sorted(used - defined)
     assert not missing, f"WS-Kommandos ohne Definition: {missing}"
+
+
+def test_req_hom_136_panel_symptom_picker_uses_server_order():
+    """[REQ-HOM-136] Der Panel-Picker folgt `symptoms.picker`, nicht `catalog`.
+
+    `picker` ist die kuratierte Sicht (Favoriten zuerst, Ausgeblendete raus);
+    `catalog` bleibt vollständig, damit Verlaufs-Labels auflösbar sind.
+    """
+    views = _panel_views_source()
+
+    start = views.index("export function symptomsTab(")
+    end = views.index("\nexport function ", start + 10)
+    tab = views[start:end]
+
+    assert "symptoms.picker" in tab
+    assert "entry.hidden !== true" in tab, "Fallback, wenn der Server kein picker liefert"
+    # Der Leerzustand hängt an der AUSWAHL, nicht am vollen Katalog.
+    assert "if (!pickerKeys.length)" in tab

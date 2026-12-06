@@ -73,20 +73,20 @@ import {
   setUiTranslator,
   setUiErrorTranslator,
   setUiLanguage,
-} from "./health-o-mat-panel-base.js?v=0.24.1";
+} from "./health-o-mat-panel-base.js?v=0.24.2";
 import {
   loadUiTranslations,
   t as uiTranslate,
   tError as uiErrorTranslate,
   currentLanguage as uiCurrentLanguage,
-} from "./health-o-mat-i18n.js?v=0.24.1";
+} from "./health-o-mat-i18n.js?v=0.24.2";
 import {
   renderOverview,
   renderDetail,
   handleLabReportChange,
   refreshLabEntryUnit,
   syncLabUnitCustomField,
-} from "./health-o-mat-panel-views.js?v=0.24.1";
+} from "./health-o-mat-panel-views.js?v=0.24.2";
 import {
   renderSettings,
   settingsStatusHtml,
@@ -95,10 +95,10 @@ import {
   collectRestorePayload,
   labCustomAltRowHtml,
   LAB_CUSTOM_ALT_MAX,
-} from "./health-o-mat-panel-admin.js?v=0.24.1";
+} from "./health-o-mat-panel-admin.js?v=0.24.2";
 
 const PANEL_TAG = "health-o-mat-panel";
-const PANEL_VERSION = "0.24.1";
+const PANEL_VERSION = "0.24.2";
 
 /* Single translation source: the i18n module owns the cache, the base module
  * owns the `t()` used by every renderer. Injecting once at module load keeps
@@ -1305,6 +1305,15 @@ class HealthOMatPanel extends HTMLElement {
       this._symptomCustomDraft[this._settingsEntry] ||
       labSettings.symptom_custom ||
       [];
+    // Katalog-Kuration (REQ-HOM-136): zwei Checkbox-Spalten in der Admin-Maske.
+    const symptomCuration = (kind) =>
+      Array.from(
+        this.shadowRoot.querySelectorAll(
+          `input[data-curate="${kind}"][data-key]:checked`
+        )
+      ).map((el) => el.getAttribute("data-key"));
+    const symptomHidden = symptomCuration("hidden");
+    const symptomFavorites = symptomCuration("favorite");
 
     const labCustomMarkers = (
       this._labCustomDraft[this._settingsEntry] ||
@@ -1362,6 +1371,8 @@ class HealthOMatPanel extends HTMLElement {
         symptom_active_hours: symptomActiveHours,
         symptom_hide_panel_disclaimer: symptomHideDisclaimer,
         symptom_custom: symptomCustom,
+        symptom_hidden: symptomHidden,
+        symptom_favorites: symptomFavorites,
       },
     };
   }
@@ -1452,6 +1463,11 @@ class HealthOMatPanel extends HTMLElement {
       JSON.stringify(payload.symptom_custom || [])
     ) {
       out.symptom_custom = payload.symptom_custom;
+    }
+    for (const key of ["symptom_hidden", "symptom_favorites"]) {
+      if (JSON.stringify(current[key] || []) !== JSON.stringify(payload[key] || [])) {
+        out[key] = payload[key];
+      }
     }
     return out;
   }
@@ -2530,6 +2546,10 @@ class HealthOMatPanel extends HTMLElement {
   _onChange(ev) {
     const el = ev.target;
     if (!el || !el.getAttribute) return;
+    // Katalog-Kuration (REQ-HOM-136): bewusst KEIN Draft-State und KEIN
+    // Re-Render. Die Checkbox ist selbst die Quelle; `_submitSettings` liest
+    // ihren Zustand. Ein Render hier würde den Klick gegen den noch alten
+    // Server-Stand zurücksetzen.
     const field = el.getAttribute("data-field") || "";
     if (field === "lab-add-marker") {
       // §9.3: das Einheiten-Select hängt am Marker — gezielt im DOM neu

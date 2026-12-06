@@ -207,3 +207,27 @@ def test_req_hom_136_symptom_picker_rejects_unknown_option():
     with pytest.raises(HomeAssistantError):
         asyncio.new_event_loop().run_until_complete(entity.async_select_option("nope"))
     store.set_inputs.assert_not_awaited()
+
+
+def test_req_hom_136_picker_respects_hidden_and_favorites():
+    """[REQ-HOM-136] Die Select-Entity bietet die kuratierte Sicht an."""
+    entity, _store = _symptom_select({"symptom_hidden": ["nausea"], "symptom_favorites": ["fever"]})
+
+    options = entity.options
+    assert options[0] == "fever", "Favorit steht oben"
+    assert "nausea" not in options, "ausgeblendetes Symptom wird nicht angeboten"
+    assert "headache" in options
+
+
+def test_req_hom_136_picker_rejects_selecting_a_hidden_symptom():
+    """[REQ-HOM-136] Ein ausgeblendetes Symptom ist keine gültige Auswahl."""
+    import pytest
+    from homeassistant.exceptions import HomeAssistantError
+
+    entity, store = _symptom_select({"symptom_hidden": ["nausea"]})
+    entity.hass = MagicMock()
+
+    with pytest.raises(HomeAssistantError):
+        asyncio.new_event_loop().run_until_complete(entity.async_select_option("nausea"))
+
+    store.set_inputs.assert_not_awaited()

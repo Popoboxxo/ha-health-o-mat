@@ -1041,6 +1041,58 @@ def effective_symptoms(custom: Any = None) -> dict[str, dict]:
     return symptoms
 
 
+def normalize_symptom_hidden(raw: Any, custom: Any = None) -> list[str]:
+    """`entry.options["symptom_hidden"]` normalisieren (HA-frei).
+
+    Nur Keys, die im effektiven Katalog (Katalog + Custom) existieren, in
+    stabiler Katalog-Reihenfolge und ohne Duplikate. Unbekannte/entfernte Keys
+    fallen still weg — das Muster von `normalize_lab_hidden_categories`.
+    """
+    if not isinstance(raw, list):
+        return []
+    symptoms = effective_symptoms(custom)
+    wanted = {str(item).strip() for item in raw if str(item).strip()}
+    return [key for key in symptoms if key in wanted]
+
+
+def normalize_symptom_favorites(raw: Any, custom: Any = None) -> list[str]:
+    """`entry.options["symptom_favorites"]` normalisieren (HA-frei).
+
+    Wie `normalize_symptom_hidden`, aber die REIHENFOLGE bleibt erhalten: die
+    Liste ist eine Priorisierung des Nutzers, kein Set. Duplikate fallen raus.
+    """
+    if not isinstance(raw, list):
+        return []
+    symptoms = effective_symptoms(custom)
+    favorites: list[str] = []
+    for item in raw:
+        key = str(item).strip()
+        if key in symptoms and key not in favorites:
+            favorites.append(key)
+    return favorites
+
+
+def symptom_picker_options(
+    custom: Any = None,
+    hidden: Any = None,
+    favorites: Any = None,
+) -> list[str]:
+    """Keys, die der Picker anbietet: Favoriten zuerst, Hidden raus.
+
+    Das ist eine **Anzeige**-Sicht, keine Auflösungs-Sicht: `hidden` filtert
+    nur die Auswahl. `resolve_symptom*` und `effective_symptoms` ignorieren
+    beide Optionen bewusst, damit vorhandene Historien-Einträge ihren Namen
+    behalten und Automationen mit `add_symptom` weiter funktionieren.
+    """
+    symptoms = effective_symptoms(custom)
+    hidden_set = set(normalize_symptom_hidden(hidden, custom))
+    visible = [key for key in symptoms if key not in hidden_set]
+    pinned = [
+        key for key in normalize_symptom_favorites(favorites, custom) if key not in hidden_set
+    ]
+    return pinned + [key for key in visible if key not in pinned]
+
+
 def _symptom_names(key: str, definition: Mapping[str, Any]) -> set[str]:
     """Alle Such-Normalformen eines Symptoms (Key, Namen, Aliase)."""
     names = {

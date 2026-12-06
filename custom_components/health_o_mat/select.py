@@ -10,6 +10,8 @@ from . import areas, logic
 from .const import (
     DOMAIN,
     OPTION_SYMPTOM_CUSTOM,
+    OPTION_SYMPTOM_FAVORITES,
+    OPTION_SYMPTOM_HIDDEN,
     WELLBEING_IMAGES_OPTION,
     WELLBEING_STATES,
 )
@@ -98,16 +100,31 @@ class SymptomPickerSelect(HealthOMatEntity, SelectEntity):
     def _symptoms(self) -> dict:
         return logic.effective_symptoms(self._entry.options.get(OPTION_SYMPTOM_CUSTOM))
 
+    def _picker_options(self) -> list[str]:
+        """Auswahl-Sicht: Favoriten zuerst, ausgeblendete Symptome raus.
+
+        `hidden`/`favorites` sind reine Anzeige-Optionen (REQ-HOM-136); die
+        Auflösung eines gespeicherten Keys bleibt davon unberührt.
+        """
+        options = self._entry.options
+        return logic.symptom_picker_options(
+            options.get(OPTION_SYMPTOM_CUSTOM),
+            options.get(OPTION_SYMPTOM_HIDDEN),
+            options.get(OPTION_SYMPTOM_FAVORITES),
+        )
+
     @property
     def options(self) -> list[str]:
-        return list(self._symptoms())
+        return self._picker_options()
 
     @property
     def current_option(self) -> str | None:
         return logic.symptom_picker_key(self._store.inputs(self._entry.entry_id), self._symptoms())
 
     async def async_select_option(self, option: str) -> None:
-        if option not in self._symptoms():
+        # Validate against the PICKER view: a hidden symptom is not offered,
+        # so selecting it would be a UI/entity contract mismatch.
+        if option not in self._picker_options():
             raise HomeAssistantError(f"Unbekanntes Symptom: {option}")
         await self._store.set_inputs(self._entry.entry_id, "symptom_picker", option)
         signal_refresh(self.hass, self._entry.entry_id)

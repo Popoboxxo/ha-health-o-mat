@@ -5,6 +5,31 @@ All notable changes to HA Health-O-Mat are documented here. The format follows
 [Semantic Versioning](https://semver.org/). Older releases are available on the
 [GitHub releases page](https://github.com/Popoboxxo/ha-health-o-mat/releases).
 
+## [0.24.2] — 2026-12-06
+
+### Added
+
+- **Per-person symptom catalog curation (REQ-HOM-136):** each person can now
+  hide symptoms from the picker and pin favorites to the top, configured in the
+  symptom section of the admin panel. Both live in `entry.options`
+  (`symptom_hidden`, `symptom_favorites`), are validated against the effective
+  catalog (built-in + custom) and survive a restart without a config-entry
+  reload.
+
+  Hiding is a **display rule, not a resolution rule**: a hidden symptom keeps
+  its name in the history and `add_symptom` still accepts it, so existing
+  automations keep working. Blocking it outright would be a separate feature.
+
+### Changed
+
+- `panel_data.symptoms` gained a `picker` list (server-ordered: favorites
+  first, hidden excluded). `catalog` stays complete and now carries `hidden`
+  and `favorite`, which is what keeps history labels resolvable.
+- `get_settings` gained a read-only `symptom_catalog` for the curation table.
+- Backup/Restore carry both lists in `symptom_options`; a restore unions
+  `hidden` and keeps the backup's favorite order. Older backups without the
+  keys stay loadable.
+
 ## [0.24.1] — 2026-12-05
 
 ### Fixed

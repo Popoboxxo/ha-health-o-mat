@@ -1236,6 +1236,11 @@
     "ui_admin_symptom_custom_empty": "Noch keine eigenen Symptome.",
     "ui_admin_symptom_custom_icon": "Icon",
     "ui_admin_symptom_hide_disclaimer": "Medizin-Hinweis im Symptom-Tab ausblenden",
+    "ui_admin_symptom_curation": "Katalog je Person",
+    "ui_admin_symptom_curation_hint": "Ausblenden nimmt ein Symptom nur aus der Auswahl — vorhandene Einträge und Automatisierungen bleiben gültig. Favoriten stehen in der Auswahl oben.",
+    "ui_admin_symptom_curation_symptom": "Symptom",
+    "ui_admin_symptom_curation_hidden": "Ausblenden",
+    "ui_admin_symptom_curation_favorite": "Favorit",
     "ui_panel_symptom_freetext_hint": "Oder als Freitext",
     "ui_panel_symptom_freetext_placeholder": "z. B. Kopfschmerzen 7",
     "ui_panel_symptom_freetext_submit": "Buchen"
