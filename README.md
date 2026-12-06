@@ -1453,10 +1453,16 @@ Katalog-Namen (de/en).
 
 ## E2E-Tests (Playwright)
 
-**Aktueller Stand:** **65 E2E-Tests** (realer HA-Docker-Stack; ohne erreichbare
-Compose-Instanz wird das Blueprint-Modul übersprungen, dann 46) und **1754
-Unit-Tests** (`pytest -q` → 1754 passed, 0 skipped; CI fährt dieselbe Suite); `ruff check .`
-und `ruff format --check .` sind clean. Der
+**Aktueller Stand:** **90 E2E-Tests** (realer HA-Docker-Stack; ohne erreichbare
+Compose-Instanz wird das Blueprint-Modul übersprungen) und **2103 Unit-Tests**
+(`pytest -q` → 2103 passed, 1 skipped; CI fährt dieselbe Suite); `ruff check .`
+und `ruff format --check .` sind clean.
+
+Die Suite läuft gegen **zwei HA-Versionen**: den gepinnten aktuellen Stand
+(`docker-compose.e2e.yml`) und die **deklarierte Mindestversion** aus
+`hacs.json`. Beide Enden werden in CI gefahren
+(`.github/workflows/e2e-matrix.yaml`); `tests/test_e2e_matrix.py` hält die beiden
+Versionen an dem fest, was das Repo verspricht. Der
 Deep-Link des Panels (`?person=<slug>`) ist als **echter Browser-Test**
 abgesichert: `tests_e2e/` fährt eine **reale Home-Assistant-Instanz** mit
 **Chromium** (Playwright) an. Das Panel ist ein bundler-freies Vanilla-JS-Web-
@@ -1523,6 +1529,17 @@ Vollständiger Stack (HA-Container + Playwright-Runner-Image, wie in CI):
 docker compose -f docker-compose.e2e.yml up --build \
     --abort-on-container-exit --exit-code-from e2e
 docker compose -f docker-compose.e2e.yml down -v
+```
+
+Gegen die **Mindestversion** (was `hacs.json` als unterstützt zusichert) —
+eigene Projekt-ID und eigener Port, damit der Stack neben dem aktuellen laufen
+kann:
+
+```bash
+E2E_HA_IMAGE=ghcr.io/home-assistant/home-assistant:2026.8.0 \
+E2E_COMPOSE_PROJECT=health-o-mat-e2e-min E2E_HA_PORT=8126 \
+docker compose -f docker-compose.e2e.yml up --build \
+    --abort-on-container-exit --exit-code-from e2e
 ```
 
 Leichtgewichtig (HA im Container, Playwright lokal — spart das Browser-Image;

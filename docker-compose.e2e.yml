@@ -28,7 +28,10 @@
 # reused config dir are fine.
 # =============================================================================
 
-name: health-o-mat-e2e
+# Project name is parameterised so a MINIMUM-version stack can run next to the
+# current one (README/Make target + CI matrix) without one `down` tearing the
+# other down. Default stays exactly as before.
+name: ${E2E_COMPOSE_PROJECT:-health-o-mat-e2e}
 
 services:
   homeassistant:
@@ -59,7 +62,15 @@ services:
     #      local and CI runs agree.
     #   4. Run the full suite locally before pushing; re-check pins whose
     #      behaviour depends on the HA minor (see the three points above).
-    image: ghcr.io/home-assistant/home-assistant:2026.9.1
+    #   5. `hacs.json` -> `homeassistant` is the MINIMUM supported version; keep
+    #      `tests/test_e2e_matrix.py` green and the matrix workflow
+    #      (.github/workflows/e2e-matrix.yaml) exercises both ends of the range.
+    #      Testing only this pin means a version-dependent defect on the oldest
+    #      supported HA stays invisible.
+    # Default = the CURRENT pin. The MINIMUM supported version (hacs.json ->
+    # `homeassistant`) is exercised by overriding `E2E_HA_IMAGE`; a test keeps
+    # the two in sync so the matrix cannot silently test the wrong version.
+    image: ${E2E_HA_IMAGE:-ghcr.io/home-assistant/home-assistant:2026.9.1}
     volumes:
       # Minimal seed config (default_config + panel_custom) plus HA's own
       # runtime state, which survives `down` — see the warning above.

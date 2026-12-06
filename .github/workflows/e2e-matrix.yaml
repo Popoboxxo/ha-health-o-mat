@@ -1,0 +1,134 @@
+name: E2E version matrix
+
+# Why a matrix (and not just the single pinned stack):
+#
+# `hacs.json` promises a MINIMUM Home Assistant version. The regular E2E
+# workflow runs exactly one pinned image, so a defect that only appears on the
+# oldest supported version stays invisible until a user reports it — and a
+# defect that only appears on the newest one likewise.
+#
+# This workflow runs BOTH ends of the promised range:
+#
+#   * `minimum` = `homeassistant` from hacs.json (what we claim to support),
+#   * `current` = the reviewed pin inside docker-compose.e2e.yml.
+#
+# `tests/test_e2e_matrix.py` fails if those two ends stop matching the claim,
+# so the matrix cannot silently test the same version twice.
+#
+# Cost control: running the full suite twice on every PR would be expensive
+# (~5 min each) and the two runs usually agree. So the matrix runs on demand,
+# weekly, on the release-relevant branches, and on PRs that touch the pieces
+# most likely to be version-sensitive (the integration itself, the compose
+# stack, the bootstrap, the E2E helpers).
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 5 * * 3" # weekly, Wednesday 05:00 UTC (offset from the main suite)
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+    paths:
+      - "custom_components/health_o_mat/**"
+      - "scripts/e2e_bootstrap.py"
+      - "tests_e2e/**"
+      - "docker-compose.e2e.yml"
+      - "Dockerfile.e2e"
+      - "requirements_e2e.txt"
+      - "hacs.json"
+      - "tests/test_e2e_matrix.py"
+      - ".github/workflows/e2e-matrix.yaml"
+
+jobs:
+  e2e:
+    name: E2E (HA ${{ matrix.label }})
+    runs-on: ubuntu-latest
+    strategy:
+      # One version failing must not hide the other one's result: the whole
+      # point of the matrix is to tell WHICH end of the range broke.
+      fail-fast: false
+      matrix:
+        include:
+          - label: minimum
+            port: "8124"
+            project: health-o-mat-e2e-min
+          - label: current
+            port: "8125"
+            project: health-o-mat-e2e-cur
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # The image tag is derived from the repository, not hardcoded here:
+      # `minimum` from hacs.json (the promise), `current` from the compose
+      # default (the reviewed pin). A hardcoded list would drift silently —
+      # tests/test_e2e_matrix.py asserts the same coupling.
+      - name: Resolve Home Assistant image
+        id: ha
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.label }}" = "minimum" ]; then
+            version="$(python3 -c 'import json;print(json.load(open("hacs.json"))["homeassistant"])')"
+            source="hacs.json (minimum supported)"
+          else
+            version="$(python3 - <<'PY'
+          import re
+          text = open("docker-compose.e2e.yml", encoding="utf-8").read()
+          match = re.search(
+              r"image:\s*\$\{E2E_HA_IMAGE:-ghcr\.io/home-assistant/home-assistant:([0-9][0-9.]*)\}",
+              text,
+          )
+          if match is None:
+              raise SystemExit("compose file has no overridable HA image")
+          print(match.group(1))
+          PY
+            )"
+            source="docker-compose.e2e.yml (current pin)"
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/home-assistant/home-assistant:${version}" >> "$GITHUB_OUTPUT"
+          echo "Testing ${version} from ${source}"
+
+      # Verify the tag exists BEFORE booting: a typo'd or unpublished tag
+      # otherwise produces a wall of confusing container errors.
+      - name: Verify the image tag exists
+        run: docker manifest inspect "${{ steps.ha.outputs.image }}" > /dev/null
+
+      # docker/ha_config_e2e/ is a HOST BIND MOUNT, so `down -v` does not reset
+      # HA's runtime state. A fresh instance per run is what the suite is
+      # specified against.
+      - name: Reset E2E HA state
+        run: |
+          rm -rf \
+            docker/ha_config_e2e/.storage \
+            docker/ha_config_e2e/*.db \
+            docker/ha_config_e2e/*.db-shm \
+            docker/ha_config_e2e/*.db-wal \
+            docker/ha_config_e2e/.HA_VERSION \
+            docker/ha_config_e2e/.ha_run.lock \
+            docker/ha_config_e2e/home-assistant.log*
+
+      - name: Run E2E suite against HA ${{ steps.ha.outputs.version }}
+        env:
+          E2E_HA_IMAGE: ${{ steps.ha.outputs.image }}
+          E2E_COMPOSE_PROJECT: ${{ matrix.project }}
+          E2E_HA_PORT: ${{ matrix.port }}
+        run: |
+          docker compose -f docker-compose.e2e.yml up \
+            --build --abort-on-container-exit --exit-code-from e2e
+
+      # A failing container exits before pytest's summary is useful; the HA log
+      # usually carries the actual cause (bad config, missing dependency).
+      - name: Home Assistant log (on failure)
+        if: failure()
+        env:
+          E2E_COMPOSE_PROJECT: ${{ matrix.project }}
+        run: docker compose -f docker-compose.e2e.yml logs --no-color --tail 300 homeassistant
+
+      - name: Tear down the stack
+        if: always()
+        env:
+          E2E_COMPOSE_PROJECT: ${{ matrix.project }}
+        run: docker compose -f docker-compose.e2e.yml down -v

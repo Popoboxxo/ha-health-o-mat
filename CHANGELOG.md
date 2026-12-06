@@ -5,6 +5,29 @@ All notable changes to HA Health-O-Mat are documented here. The format follows
 [Semantic Versioning](https://semver.org/). Older releases are available on the
 [GitHub releases page](https://github.com/Popoboxxo/ha-health-o-mat/releases).
 
+## [0.26.0] — 2026-12-06
+
+### Added
+
+- **E2E version matrix: the suite now runs against the oldest supported Home
+  Assistant too.** `hacs.json` promises `2026.8.0`, but the E2E stack was pinned
+  to a single image (`2026.9.1`), so anything that only breaks on the minimum
+  version stayed invisible until a user hit it. The compose stack gained two
+  knobs — `E2E_HA_IMAGE` (image override) and `E2E_COMPOSE_PROJECT` (so the
+  minimum stack can run next to the current one) — and
+  `.github/workflows/e2e-matrix.yaml` exercises both ends of the range, deriving
+  them from `hacs.json` and the compose default instead of a hardcoded list.
+- `tests/test_e2e_matrix.py` guards that coupling: the matrix fails if the
+  minimum end stops matching `hacs.json`, if the current end stops matching the
+  compose default, or if the override knobs disappear. One test resolves the
+  stack with `docker compose config`, so a misplaced variable is caught rather
+  than a YAML string matching by accident.
+
+### Verified
+
+- Full suite green against **2026.8.0** (88 passed, 2 skipped) and against the
+  current pin.
+
 ## [0.25.1] — 2026-12-06
 
 ### Fixed
