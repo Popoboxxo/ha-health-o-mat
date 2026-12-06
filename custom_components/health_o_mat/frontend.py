@@ -114,10 +114,36 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
 
     Wird von jedem Config-Entry-Setup aufgerufen; die Marker im Shared-Bereich
     machen wiederholte Aufrufe zu No-ops (keine Doppel-Registrierung).
+
+    Die beiden Schritte haben SEHR unterschiedliche Kosten und sind deshalb
+    getrennt aufrufbar (REQ-HOM-137):
+
+    * `async_register_static_path` hängt nur eine Route in den aiohttp-Router —
+      reine In-Memory-Arbeit, kein I/O. Sie MUSS im Setup-Pfad bleiben: das
+      Panel wird im selben Setup registriert und verweist auf diese URL. Läuft
+      die Registrierung im Hintergrund, gibt es ein Fenster, in dem die
+      Sidebar das Panel bereits anbietet, die JS-Datei aber noch 404 liefert.
+    * `async_register_card_resource` spricht den Lovelace-Ressourcen-Storage
+      (ggf. `await resources.async_load()` = I/O) und ist der teure Teil —
+      genau der läuft im Hintergrund.
     """
     shared = shared_data(hass)
     await _async_register_static_path(hass, shared)
     await _async_register_card_resource(hass, shared)
+
+
+async def async_register_static_path(hass: HomeAssistant) -> None:
+    """Nur der statische Pfad (billig, in-memory) — im Setup-Pfad aufrufen.
+
+    Getrennt exportiert, weil das Panel-Setup von der ausgelieferten URL
+    abhängt: die Route muss stehen, BEVOR die Sidebar das Panel anbietet.
+    """
+    await _async_register_static_path(hass, shared_data(hass))
+
+
+async def async_register_card_resources(hass: HomeAssistant) -> None:
+    """Nur die Card-Ressourcen (Lovelace-Storage, ggf. I/O) — Hintergrund."""
+    await _async_register_card_resource(hass, shared_data(hass))
 
 
 async def async_unregister_frontend(hass: HomeAssistant) -> None:

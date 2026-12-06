@@ -5,6 +5,18 @@ All notable changes to HA Health-O-Mat are documented here. The format follows
 [Semantic Versioning](https://semver.org/). Older releases are available on the
 [GitHub releases page](https://github.com/Popoboxxo/ha-health-o-mat/releases).
 
+## [0.25.1] — 2026-12-06
+
+### Fixed
+
+- **The panel could be offered before its JavaScript file existed.** 0.25.0
+  moved the whole frontend layer into a background task, but `PANEL_MODULE_URL`
+  points at the static path — so the sidebar could offer the panel while
+  `/health_o_mat/…` still answered 404. The layer is now split by cost: the
+  WS API and the static route (pure in-memory registration) stay in the setup
+  path *before* the panel, and only the Lovelace card resources (which touch
+  the resource storage) run in the background. A test pins the order.
+
 ## [0.25.0] — 2026-12-06
 
 ### Changed
@@ -18,16 +30,18 @@ All notable changes to HA Health-O-Mat are documented here. The format follows
   | Step | Before | Now |
   |---|---|---|
   | Recorder statistics migration | awaited per entry | background task per entry |
-  | WS-API + frontend registration | awaited per entry | once per domain, background |
+  | WS-API + static path | awaited per entry | once per domain, in setup (cheap, order-critical) |
+  | Lovelace card resources | awaited per entry | once per domain, background |
   | Retention (drinks/BP/lab) | awaited store write per entry | after start, then every 24 h |
   | Reminder/report timers | awaited in setup | after start (`async_at_started`) |
 
-  Nothing becomes less reliable: all four steps were already documented as
+  Nothing becomes less reliable: all steps were already documented as
   "never setup-critical" and are idempotent. Retention still runs once
   immediately after startup, so a restart does not wait for the first daily
-  tick. The panel decision stays in the setup path on purpose — it only reads
-  local state, and a short window without the panel after a restart would
-  invite a reload to unregister it.
+  tick. The static path and the panel decision stay in the setup path on
+  purpose: both are in-memory, and `PANEL_MODULE_URL` points at the static
+  path — registering it in the background would let the sidebar offer a panel
+  whose JS still answers 404. A test guards that order.
 
 ## [0.24.3] — 2026-12-06
 
