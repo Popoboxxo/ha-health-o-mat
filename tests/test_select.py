@@ -231,3 +231,31 @@ def test_req_hom_136_picker_rejects_selecting_a_hidden_symptom():
         asyncio.new_event_loop().run_until_complete(entity.async_select_option("nausea"))
 
     store.set_inputs.assert_not_awaited()
+
+
+def test_req_hom_136_current_option_is_always_one_of_the_offered_options():
+    """[REQ-HOM-136] `current_option` MUSS in `options` liegen.
+
+    Home Assistant validiert genau das. Vorher löste `current_option` gegen den
+    VOLLEN Katalog auf: sobald ein gespeichertes Symptom ausgeblendet wurde,
+    meldete die Entity einen Wert, den sie gar nicht anbot.
+    """
+    entity, _store = _symptom_select(
+        {"symptom_hidden": ["nausea"]}, inputs={"symptom_picker": "nausea"}
+    )
+
+    assert entity.current_option in entity.options
+    assert entity.current_option != "nausea"
+
+
+def test_req_hom_136_hiding_every_symptom_falls_back_to_the_full_catalog():
+    """[REQ-HOM-136] Ein Select ohne Optionen ist nicht bedienbar.
+
+    Werden alle Symptome ausgeblendet, liefert der Picker wieder den vollen
+    Katalog (in Katalog-Reihenfolge) statt einer leeren Auswahl.
+    """
+    everything = list(select_module.logic.effective_symptoms())
+    entity, _store = _symptom_select({"symptom_hidden": everything})
+
+    assert entity.options == everything
+    assert entity.current_option in entity.options

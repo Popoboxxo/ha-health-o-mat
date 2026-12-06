@@ -31,7 +31,7 @@ import {
   personSlug,
   messageHtml,
   t,
-} from "./health-o-mat-panel-base.js?v=0.24.2";
+} from "./health-o-mat-panel-base.js?v=0.24.3";
 
 /* ---- Settings view ------------------------------------------------------- */
 

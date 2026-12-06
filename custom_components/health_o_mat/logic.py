@@ -1090,7 +1090,12 @@ def symptom_picker_options(
     pinned = [
         key for key in normalize_symptom_favorites(favorites, custom) if key not in hidden_set
     ]
-    return pinned + [key for key in visible if key not in pinned]
+    ordered = pinned + [key for key in visible if key not in pinned]
+    # Hiding EVERY symptom must not produce an empty select: Home Assistant
+    # rejects a `current_option` that is not in `options`, and a select without
+    # options is not operable at all. In that degenerate case the picker falls
+    # back to the full catalog (still ordered), so the entity stays valid.
+    return ordered or list(symptoms)
 
 
 def _symptom_names(key: str, definition: Mapping[str, Any]) -> set[str]:

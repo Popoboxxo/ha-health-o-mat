@@ -119,11 +119,24 @@ class SymptomPickerSelect(HealthOMatEntity, SelectEntity):
 
     @property
     def current_option(self) -> str | None:
-        return logic.symptom_picker_key(self._store.inputs(self._entry.entry_id), self._symptoms())
+        """The selected symptom, constrained to what the picker OFFERS.
+
+        Home Assistant requires `current_option` to be one of `options`
+        (the select platform validates exactly that). Resolving the stored key
+        against the FULL catalog would report a value the entity does not
+        offer as soon as its symptom is hidden, so the stored key is resolved
+        against the picker view and falls back to the first visible option.
+        """
+        symptoms = self._symptoms()
+        offered = self._picker_options()
+        stored = logic.symptom_picker_key(self._store.inputs(self._entry.entry_id), symptoms)
+        if stored in offered:
+            return stored
+        return offered[0] if offered else None
 
     async def async_select_option(self, option: str) -> None:
-        # Validate against the PICKER view: a hidden symptom is not offered,
-        # so selecting it would be a UI/entity contract mismatch.
+        # The base class already rejects an option outside `options`; keep the
+        # explicit check so the intent survives a refactor of `options`.
         if option not in self._picker_options():
             raise HomeAssistantError(f"Unbekanntes Symptom: {option}")
         await self._store.set_inputs(self._entry.entry_id, "symptom_picker", option)
