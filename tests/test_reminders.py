@@ -622,12 +622,23 @@ def _load_init_module():
 
 
 def test_setup_entry_sets_up_reminders(monkeypatch):
-    """async_setup_entry verdrahtet den Scheduler (REQ-HOM-118)."""
+    """async_setup_entry verdrahtet den Scheduler (REQ-HOM-118/REQ-HOM-137).
+
+    Seit Issue #89 läuft der Scheduler erst NACH dem Start (`async_at_started`),
+    damit er den Bootstrap nicht aufhält und beim Feuern kein halbfertiges
+    Setup antrifft. Der Fake-Helper ruft den Callback nicht selbst auf, deshalb
+    prüft der Test die Registrierung und löst sie dann gezielt aus.
+    """
     init = _load_init_module()
     calls: list[tuple] = []
+    started: list = []
 
     async def _setup(hass, entry, store):
         calls.append((hass, entry, store))
+
+    def _at_started(hass, callback):
+        started.append(callback)
+        return lambda: None
 
     class _Coordinator:
         def __init__(self, *args, **kwargs):
@@ -649,8 +660,16 @@ def test_setup_entry_sets_up_reminders(monkeypatch):
     monkeypatch.setattr(init, "_async_setup_frontend_layer", _async_noop)
     monkeypatch.setattr(init, "_async_apply_panel_layer", _async_noop)
     monkeypatch.setattr(init, "_apply_retention", _async_noop)
+    monkeypatch.setattr(init, "async_at_started", _at_started)
 
     assert _run(init.async_setup_entry(hass, entry)) is True
+    # Der Setup-Pfad selbst richtet KEINEN Timer ein (Bootstrap bleibt frei).
+    assert calls == []
+    # Nach dem Start wird der Scheduler verdrahtet. Der Entry registriert
+    # ZWEI `async_at_started`-Callbacks (Retention zuerst, Reminder danach);
+    # der Reminder-Callback ist derjenige, der den Scheduler aufruft.
+    for callback in started:
+        _run(callback(hass))
     assert calls == [(hass, entry, store)]
 
 
@@ -722,3 +741,145 @@ def test_send_notification_awaits_handler_and_falls_back_on_async_error():
     assert used is False
     assert calls[0] == ("notify", "mobile_app_phone", True)
     assert calls[-1][0] == "persistent_notification"
+
+
+# --- REQ-HOM-137: Bootstrap entlasten (Issue #89) ---------------------------
+
+
+def _setup_entry_harness(monkeypatch, *, entries: int = 1):
+    """Baut ein Entry-Setup, das jeden nicht-kritischen Schritt aufzeichnet."""
+    init = _load_init_module()
+    events: list[str] = []
+    started: list = []
+
+    def _at_started(hass, callback):
+        started.append(callback)
+        return lambda: None
+
+    class _Coordinator:
+        def __init__(self, *args, **kwargs):
+            pass
+
+    store = MagicMock()
+    store.set_person = _async_noop
+    store.set_lifetime_start = _async_noop
+    hass = MagicMock()
+    hass.data = {_DOMAIN: {"shared": {"store": store}}}
+    hass.config_entries.async_forward_entry_setups = _async_noop
+
+    entry = _entry()
+    entry.async_on_unload = MagicMock()
+    entry.add_update_listener = MagicMock(return_value=MagicMock())
+
+    def _bg(hass_, coro, name):
+        # `async_create_background_task` ist ein SYNC-Aufruf; der Task selbst
+        # würde in Production laufen. Hier nur Registrierung + Coroutine
+        # schließen (sonst "was never awaited").
+        coro.close()
+        events.append(f"background:{name}")
+
+    entry.async_create_background_task = MagicMock(side_effect=_bg)
+
+    monkeypatch.setattr(init, "DataUpdateCoordinator", _Coordinator)
+    monkeypatch.setattr(init, "_register_services", lambda hass: None)
+    monkeypatch.setattr(init, "_async_apply_panel_layer", _async_noop)
+    monkeypatch.setattr(init, "async_at_started", _at_started)
+
+    async def _retention(*args, **kwargs):
+        events.append("await:retention")
+
+    async def _lab_retention(*args, **kwargs):
+        events.append("await:lab_retention")
+
+    monkeypatch.setattr(init, "_apply_retention", _retention)
+    monkeypatch.setattr(init, "_apply_lab_retention", _lab_retention)
+    return init, hass, entry, store, events, started
+
+
+def test_req_hom_137_entry_setup_awaits_no_io(monkeypatch):
+    """[REQ-HOM-137] Der Setup-Pfad enthält KEINEN Store-/DB-Zugriff mehr.
+
+    Genau das hielt den Bootstrap auf: Statistik-Migration (Recorder-DB),
+    Retention (Store-Save je Entry) und der UI-Layer liefen awaited im
+    Entry-Setup. Sie müssen als Hintergrund-Task bzw. nach dem Start laufen.
+    """
+    init, hass, entry, store, events, started = _setup_entry_harness(monkeypatch)
+
+    assert _run(init.async_setup_entry(hass, entry)) is True
+
+    blocking = [event for event in events if event.startswith("await:")]
+    assert blocking == [], f"Setup hat auf I/O gewartet: {blocking}"
+
+
+def test_req_hom_137_statistics_migration_runs_as_background_task(monkeypatch):
+    """[REQ-HOM-137] Die Statistik-Migration läuft als Hintergrund-Task."""
+    init, hass, entry, store, events, started = _setup_entry_harness(monkeypatch)
+
+    _run(init.async_setup_entry(hass, entry))
+
+    assert "background:health_o_mat statistics migration" in events
+
+
+def test_req_hom_137_frontend_layer_is_registered_once_for_the_domain(monkeypatch):
+    """[REQ-HOM-137] Der UI-Layer ist domain-weit EINMAL, nicht pro Entry.
+
+    Beide Funktionen sind intern idempotent, aber der `await` kostete bei jedem
+    weiteren Entry Setup-Zeit.
+    """
+    init, hass, entry, store, events, started = _setup_entry_harness(monkeypatch)
+
+    _run(init.async_setup_entry(hass, entry))
+    second_entry = _entry("e2")
+    second_entry.async_on_unload = MagicMock()
+    second_entry.add_update_listener = MagicMock(return_value=MagicMock())
+    second_entry.async_create_background_task = MagicMock()
+    _run(init.async_setup_entry(hass, second_entry))
+
+    layer_tasks = [e for e in events if e.endswith("frontend layer")]
+    assert len(layer_tasks) == 1, f"UI-Layer mehrfach registriert: {layer_tasks}"
+
+
+def test_req_hom_137_retention_is_not_run_in_the_setup_path(monkeypatch):
+    """[REQ-HOM-137] Retention läuft nicht beim Setup, sondern nach dem Start."""
+    init, hass, entry, store, events, started = _setup_entry_harness(monkeypatch)
+
+    _run(init.async_setup_entry(hass, entry))
+
+    assert "await:retention" not in events
+    assert "await:lab_retention" not in events
+
+    # Nach dem Start läuft sie einmal sofort, damit ein Neustart nicht bis zum
+    # ersten 24-h-Tick aufräumt.
+    for callback in started:
+        _run(callback(hass))
+    assert "await:retention" in events
+    assert "await:lab_retention" in events
+
+
+async def _async_true(*args, **kwargs):
+    return True
+
+
+def test_req_hom_137_frontend_marker_is_cleared_when_the_last_entry_unloads(monkeypatch):
+    """[REQ-HOM-137] Der Domain-Marker darf den Rückbau nicht überleben.
+
+    Ohne das Zurücksetzen würde ein danach neu angelegter Entry die UI-Ebene
+    nie registrieren: der Marker behauptet "schon registriert", obwohl der
+    Unload sie entfernt hat.
+    """
+    init = _load_init_module()
+    shared = {"store": MagicMock()}
+    hass = MagicMock()
+    hass.data = {_DOMAIN: {"shared": shared}}
+    hass.config_entries.async_unload_platforms = _async_true
+    shared[init._FRONTEND_LAYER_MARKER] = True
+
+    monkeypatch.setattr(init, "async_unload_reminders", _async_noop)
+    monkeypatch.setattr(init, "async_unregister_frontend", _async_noop)
+    monkeypatch.setattr(init, "_async_apply_panel_layer", _async_noop)
+    monkeypatch.setattr(init, "_has_runtime_entries", lambda hass: False)
+
+    entry = _entry()
+    assert _run(init.async_unload_entry(hass, entry)) is True
+
+    assert init._FRONTEND_LAYER_MARKER not in shared

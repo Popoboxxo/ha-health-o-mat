@@ -652,6 +652,14 @@ if not _USING_REAL_HA:
         "homeassistant.helpers.event": _module(
             "homeassistant.helpers.event",
             async_track_time_change=MagicMock(),
+            async_track_time_interval=MagicMock(return_value=lambda: None),
+        ),
+        # REQ-HOM-137 (Issue #89): Setup entkoppelt Nicht-kritische Schritte auf
+        # `async_at_started`. Der Fake ruft den Callback NICHT auf — Tests, die
+        # das Startverhalten prüfen, rufen ihn gezielt selbst.
+        "homeassistant.helpers.start": _module(
+            "homeassistant.helpers.start",
+            async_at_started=MagicMock(return_value=lambda: None),
         ),
         "homeassistant.helpers.update_coordinator": _module(
             "homeassistant.helpers.update_coordinator",

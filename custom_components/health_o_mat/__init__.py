@@ -7,7 +7,7 @@ import logging
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, NamedTuple
 
 import voluptuous as vol
@@ -19,6 +19,8 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
@@ -86,6 +88,16 @@ PLATFORMS = [
 # daher bei Entry-Iterationen (Services, Unload) übersprungen werden müssen:
 # "shared" (Store) und "signal" (Legacy).
 _NON_ENTRY_KEYS = ("shared", "signal")
+
+# Marker im Shared-Bereich: die UI-Ebene (WS-API + Frontend) ist domain-weit
+# EIN Zustand und wird nur vom ersten Entry registriert (Issue #89). Ohne den
+# Marker würde jeder weitere Entry die Registrierung erneut anstoßen.
+_FRONTEND_LAYER_MARKER = "frontend_layer_started"
+
+# Intervall der periodischen Retention. 24 h genügt: Retention ist eine
+# Aufräum-Regel mit Monats-Granularität, kein Echtzeit-Mechanismus. Im Setup
+# lief sie bei JEDEM Neustart (und pro Entry), was den Bootstrap aufhielt.
+_RETENTION_INTERVAL = timedelta(hours=24)
 
 # Alle öffentlichen Service-Namen. Der Idempotenz-Guard in
 # `_register_services` prüft sie VOLLSTÄNDIG: ein einzelner bereits
@@ -577,24 +589,87 @@ async def async_setup_entry(hass: HomeAssistant, entry: HealthOMatConfigEntry) -
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
-    # Recorder-Statistik-Metadaten der Volumen-Sensoren von "ml" auf "mL"
-    # nachziehen (P1: sonst bricht HA die Langzeitstatistik ab). Läuft NACH dem
-    # Plattform-Setup, weil die Entity-IDs erst dann in der Registry stehen.
-    # Ist der Recorder dann noch nicht bereit, wird die Migration beim
-    # nächsten Setup (HA-Neustart/Entry-Reload) nachgeholt — idempotent und
-    # verlustfrei. Nie setup-kritisch: Fehler werden im Modul geloggt, nicht
-    # geworfen.
-    await _async_migrate_recorder_statistics(hass, entry)
-
+    # Ab hier darf NICHTS mehr den Bootstrap aufhalten (REQ-HOM-137, Issue #89).
+    #
+    # `async_setup_entry` ist der Bootstrap-Pfad: solange es nicht zurückkehrt,
+    # wartet HA Core und verzögert Trigger/Automationen der ganzen Instanz.
+    # Vorher liefen hier vier nicht setup-kritische Schritte sequenziell und
+    # PRO ENTRY: die Recorder-Statistik-Migration, die (idempotente) UI-
+    # Registrierung und zwei Retention-Läufe mit je einem Store-Schreibzugriff.
+    # Bei n Entries wurde das n-mal wiederholt und blockierte den Start.
+    #
+    # Aufteilung jetzt:
+    #   * VOR dem Return (blockierend, aber billig): Optionen spiegeln, Services
+    #     (synchron, in-memory), Panel-Entscheidung (lokal).
+    #   * NACH dem Return (asynchron): alles, was I/O macht oder domain-weit
+    #     nur einmal nötig ist.
     _register_services(hass)
-    await _async_setup_frontend_layer(hass)
     _apply_options(hass, entry)
     # Opt-in-Sidebar-Panel (L2) erst NACH der Options-Auswertung anwenden.
+    # Bewusst noch im Setup: `async_apply_panel_state` ist idempotent und liest
+    # nur; die Sichtbarkeit des Panels darf nicht von einem Hintergrund-Task
+    # abhängen (sonst fehlt es nach einem Neustart kurzzeitig und ein Reload
+    # im falschen Moment meldet es ab).
     await _async_apply_panel_layer(hass)
-    await _apply_retention(hass, entry, store)
-    await _apply_lab_retention(hass, entry, store)
-    await async_setup_reminders(hass, entry, store)
     entry.async_on_unload(entry.add_update_listener(_options_updated))
+
+    # Domain-weit EINMAL, nicht pro Entry: WS-API + Frontend registrieren.
+    shared_layer = hass.data[DOMAIN]["shared"]
+    if not shared_layer.get(_FRONTEND_LAYER_MARKER):
+        shared_layer[_FRONTEND_LAYER_MARKER] = True
+        # `async_create_background_task` ist an den Entry-Lifecycle gebunden:
+        # es blockiert den Start nicht und wird beim Unload abgebrochen. Kein
+        # zusätzliches `async_on_unload` (das erwartet ein Callable).
+        entry.async_create_background_task(
+            hass, _async_setup_frontend_layer(hass), "health_o_mat frontend layer"
+        )
+
+    # Statistik-Migration: Recorder-DB-Zugriff. Die Entity-IDs stehen erst nach
+    # dem Plattform-Setup in der Registry, deshalb hängt sie am Plattform-Setup
+    # — aber sie MUSS es nicht abwarten. Idempotent und verlustfrei: ist der
+    # Recorder noch nicht bereit, holt der nächste Setup sie nach.
+    entry.async_create_background_task(
+        hass,
+        _async_migrate_recorder_statistics(hass, entry),
+        "health_o_mat statistics migration",
+    )
+
+    # Retention (Getränke/BD/Labor) schreibt in den Store — je Entry ein
+    # vollständiger Save. Einmalig nach dem Start statt im Setup-Pfad, danach
+    # täglich. `cancelled` beendet den Timer beim Unload des Entries.
+    cancelled = False
+
+    async def _async_retention_tick(_now: datetime) -> None:
+        if cancelled:
+            return
+        await _apply_retention(hass, entry, store)
+        await _apply_lab_retention(hass, entry, store)
+
+    async def _async_start_retention(_hass: HomeAssistant) -> None:
+        if cancelled:
+            return
+        entry.async_on_unload(
+            async_track_time_interval(hass, _async_retention_tick, _RETENTION_INTERVAL)
+        )
+        await _async_retention_tick(dt_util.now())
+
+    entry.async_on_unload(async_at_started(hass, _async_start_retention))
+
+    def _async_cancel_retention() -> None:
+        nonlocal cancelled
+        cancelled = True
+
+    entry.async_on_unload(_async_cancel_retention)
+
+    # Reminder/Bericht: reine Timer-Registrierung, aber erst nach dem Start —
+    # ein Timer, der während des Boots feuert, würde in ein halbfertiges Setup
+    # schreiben.
+    entry.async_on_unload(
+        async_at_started(
+            hass,
+            lambda _hass: async_setup_reminders(hass, entry, store),
+        )
+    )
 
     return True
 
@@ -874,6 +949,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: HealthOMatConfigEntry) 
                 await async_unregister_frontend(hass)
             except Exception:  # noqa: BLE001 - Rückbau ist nie unload-kritisch
                 _LOGGER.exception("Health-O-Mat: Frontend-Rückbau fehlgeschlagen")
+            # Der Domain-Marker muss mit: ohne ihn würde ein danach neu
+            # angelegter Entry die UI-Ebene nie registrieren (der Marker sagt
+            # "schon registriert", obwohl der Rückbau sie entfernt hat).
+            hass.data[DOMAIN].get("shared", {}).pop(_FRONTEND_LAYER_MARKER, None)
         # Panel-Zustand domain-weit neu anwenden, den entladenen Entry
         # ausgenommen: verliert das Entfernen/Entladen die letzte
         # Panel-freischaltende Person, wird das Panel jetzt abgemeldet (vorher
