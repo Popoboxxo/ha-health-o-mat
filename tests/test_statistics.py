@@ -630,15 +630,16 @@ class _FakeCoordinator:
 
 
 def test_setup_entry_triggers_statistics_migration(monkeypatch):
-    """Das Config-Entry-Setup ruft die Statistik-Migration auf."""
+    """Das Config-Entry-Setup stößt die Statistik-Migration an (REQ-HOM-137).
+
+    Seit Issue #89 läuft sie als Hintergrund-Task statt inline awaited: als
+    Recorder-DB-Zugriff hielt sie den Bootstrap auf, ohne setup-kritisch zu
+    sein. Der Test prüft deshalb die Registrierung des Tasks; das Ausführen
+    selbst deckt `test_req_hom_137_statistics_migration_runs_as_background_task`.
+    """
     init_module = _load_init()
-    calls: list[tuple] = []
+    background: list[str] = []
 
-    async def _fake_migration(hass, entry):
-        calls.append((hass, entry))
-        return 0
-
-    monkeypatch.setattr(init_module, "async_migrate_legacy_volume_statistics", _fake_migration)
     monkeypatch.setattr(init_module, "DataUpdateCoordinator", _FakeCoordinator)
 
     store = AsyncMock()
@@ -647,10 +648,18 @@ def test_setup_entry_triggers_statistics_migration(monkeypatch):
     hass.config_entries.async_forward_entry_setups = AsyncMock()
     entry = _make_entry()
 
+    def _bg(hass_, coro, name):
+        coro.close()
+        background.append(name)
+
+    entry.async_create_background_task = MagicMock(side_effect=_bg)
+
     assert asyncio.run(init_module.async_setup_entry(hass, entry)) is True
-    assert calls == [(hass, entry)]
-    # Die Migration läuft NACH dem Plattform-Setup (Entity-IDs existieren dann).
+    assert "health_o_mat statistics migration" in background
+    # Die Migration hängt am Plattform-Setup (Entity-IDs existieren dann) …
     assert hass.config_entries.async_forward_entry_setups.await_count == 1
+    # … hält es aber nicht mehr auf.
+    assert entry.async_create_background_task.call_count >= 1
 
 
 def test_setup_entry_survives_failing_statistics_migration(monkeypatch):
@@ -745,3 +754,41 @@ def test_without_any_entry_no_person_is_resolved():
     call.data = {}
     with pytest.raises(ServiceValidationError):
         init_module.get_runtime_data(hass, call)
+
+
+def test_req_hom_137_setup_entry_returns_without_awaiting_the_migration(monkeypatch):
+    """[REQ-HOM-137] Das Entry-Setup kehrt zurück, BEVOR die Migration läuft.
+
+    Das ist das Issue-Messkriterium auf Code-Ebene: ein Kaltstart mit zwei
+    Entries darf nicht n Mal auf einen Recorder-DB-Zugriff warten.
+    """
+    init_module = _load_init()
+    order: list[str] = []
+
+    async def _slow_migration(hass, entry):
+        order.append("migration-ran")
+        return 0
+
+    class _Coordinator:
+        def __init__(self, *args, **kwargs):
+            pass
+
+    monkeypatch.setattr(init_module, "DataUpdateCoordinator", _Coordinator)
+
+    store = AsyncMock()
+    hass = MagicMock()
+    hass.data = {"health_o_mat": {"shared": {"store": store}}}
+    hass.config_entries.async_forward_entry_setups = AsyncMock()
+    entry = _make_entry()
+
+    def _bg(hass_, coro, name):
+        # In Production läuft der Task nebenläufig; hier wird er nur verworfen,
+        # um zu beweisen, dass das Setup NICHT auf ihn wartet.
+        coro.close()
+        order.append(f"task-scheduled:{name}")
+
+    entry.async_create_background_task = MagicMock(side_effect=_bg)
+    monkeypatch.setattr(init_module, "async_migrate_legacy_volume_statistics", _slow_migration)
+
+    assert asyncio.run(init_module.async_setup_entry(hass, entry)) is True
+    assert "migration-ran" not in order

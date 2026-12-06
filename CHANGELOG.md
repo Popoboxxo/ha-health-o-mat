@@ -5,6 +5,30 @@ All notable changes to HA Health-O-Mat are documented here. The format follows
 [Semantic Versioning](https://semver.org/). Older releases are available on the
 [GitHub releases page](https://github.com/Popoboxxo/ha-health-o-mat/releases).
 
+## [0.25.0] — 2026-12-06
+
+### Changed
+
+- **Entry setup no longer blocks the Home Assistant bootstrap (issue #89).**
+  A cold start with two config entries was stuck in HA's
+  `Waiting for integrations to complete setup` list for ~14 s, because four
+  non-critical steps ran awaited, sequentially, *per entry* after the platform
+  forward:
+
+  | Step | Before | Now |
+  |---|---|---|
+  | Recorder statistics migration | awaited per entry | background task per entry |
+  | WS-API + frontend registration | awaited per entry | once per domain, background |
+  | Retention (drinks/BP/lab) | awaited store write per entry | after start, then every 24 h |
+  | Reminder/report timers | awaited in setup | after start (`async_at_started`) |
+
+  Nothing becomes less reliable: all four steps were already documented as
+  "never setup-critical" and are idempotent. Retention still runs once
+  immediately after startup, so a restart does not wait for the first daily
+  tick. The panel decision stays in the setup path on purpose — it only reads
+  local state, and a short window without the panel after a restart would
+  invite a reload to unregister it.
+
 ## [0.24.3] — 2026-12-06
 
 ### Fixed
