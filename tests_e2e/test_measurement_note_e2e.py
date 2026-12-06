@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from pathlib import Path
 from typing import Any
 
@@ -227,19 +228,40 @@ def _wait_state_available(base_url: str, token: str, entity_id: str) -> None:
     )
 
 
+def _write_note(base_url: str, token: str, entity_id: str, note: str) -> None:
+    """Set the pending note and RETRY the write across a reload window.
+
+    Waiting for the state alone is not enough: the entity is briefly dropped
+    from the state machine while its config entry reloads (the registry row
+    stays). A `text.set_value` in exactly that window answers HTTP 200 with a
+    "Referenced entities … are missing or not currently available" warning and
+    writes nothing — observed on the live stack with the state reappearing
+    90 ms after the call. So the write itself is retried until the entity
+    actually shows the value.
+    """
+    deadline = time.monotonic() + 30
+    while True:
+        _wait_state_available(base_url, token, entity_id)
+        _call_service(base_url, token, "text", "set_value", {"entity_id": entity_id, "value": note})
+        try:
+            wait_for(
+                lambda: _state(base_url, token, entity_id),
+                lambda value: value is not None and value["state"] == note,
+                "the pending note to be stored by the text entity",
+                timeout=5,
+            )
+            return
+        except AssertionError:
+            if time.monotonic() >= deadline:
+                raise
+            # The entity vanished mid-write (reload). Wait for it and retry.
+
+
 def _set_pending_note(
     base_url: str, token: str, entity_ids: dict[str, str], entry_id: str, note: str
 ) -> None:
     """Write the pending note through the entity and wait until it is served."""
-    note_id = entity_ids[f"{entry_id}_{NOTE_KEY}"]
-    _wait_state_available(base_url, token, note_id)
-    _call_service(base_url, token, "text", "set_value", {"entity_id": note_id, "value": note})
-    wait_for(
-        lambda: _state(base_url, token, note_id),
-        lambda value: value is not None and value["state"] == note,
-        "the pending note to be stored by the text entity",
-        timeout=10,
-    )
+    _write_note(base_url, token, entity_ids[f"{entry_id}_{NOTE_KEY}"], note)
 
 
 def _add_blood_pressure(
@@ -309,20 +331,8 @@ def test_req_hom_010_note_visible_in_entity_after_set_value(hass_base_url, hass_
     entry_id = str(person["entry_id"])
     try:
         entry = _note_registry_entry(hass_base_url, hass_bearer_token, entry_id)
-        _wait_state_available(hass_base_url, hass_bearer_token, entry["entity_id"])
-        _call_service(
-            hass_base_url,
-            hass_bearer_token,
-            "text",
-            "set_value",
-            {"entity_id": entry["entity_id"], "value": NOTE},
-        )
-        state = wait_for(
-            lambda: _state(hass_base_url, hass_bearer_token, entry["entity_id"]),
-            lambda value: value is not None and value["state"] == NOTE,
-            "the note entity to show the pending note after text.set_value",
-            timeout=10,
-        )
+        _write_note(hass_base_url, hass_bearer_token, entry["entity_id"], NOTE)
+        state = _state(hass_base_url, hass_bearer_token, entry["entity_id"])
         assert state["state"] == NOTE
     finally:
         _delete_entry(hass_base_url, hass_bearer_token, entry_id)

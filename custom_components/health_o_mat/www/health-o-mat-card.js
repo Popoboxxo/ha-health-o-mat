@@ -52,7 +52,7 @@
 
 const CARD_TAG = "health-o-mat-card";
 const EDITOR_TAG = "health-o-mat-card-editor";
-const CARD_VERSION = "0.24.1";
+const CARD_VERSION = "0.24.2";
 
 /* Eingebaute Fallback-Getraenke (nur wenn weder `quick_drinks` noch
  * `panel_data.quick_drinks` vorliegen). Die `key`s entsprechen den
@@ -1577,9 +1577,16 @@ class HealthOMatCard extends HTMLElement {
   _symptomCatalog() {
     const block = this._symptomsBlock();
     const catalog = block && Array.isArray(block.catalog) ? block.catalog : [];
+    // Person-Kuration (REQ-HOM-136): ausgeblendete Symptome nie anbieten.
+    // `block.picker` ist die vom Server geordnete Sicht (Favoriten zuerst,
+    // Hidden raus); der volle `catalog` dient nur noch Labels/Verlauf.
+    const picker = block && Array.isArray(block.picker) ? block.picker : null;
+    const visible = picker
+      ? catalog.filter((entry) => picker.includes(entry.key))
+      : catalog.filter((entry) => entry.hidden !== true);
     const filter = this._configNorm().symptoms || [];
-    if (!filter.length) return catalog;
-    return catalog.filter((entry) => filter.includes(entry.key));
+    if (!filter.length) return visible;
+    return visible.filter((entry) => filter.includes(entry.key));
   }
 
   _symptomDraftKey() {

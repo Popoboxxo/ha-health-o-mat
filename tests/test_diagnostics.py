@@ -848,3 +848,21 @@ def test_req_hom_136_diagnostics_custom_symptoms_are_count_only():
     serialized = json.dumps(out, ensure_ascii=False)
     assert "Tinnitus" not in serialized
     assert out["options"]["symptom_custom"] == {"count": 1}
+
+
+def test_req_hom_136_catalog_curation_is_redacted_to_counts():
+    """[REQ-HOM-136] Kuration ist count-only: sie verrät ausgeblendete Symptome."""
+    from custom_components.health_o_mat import diagnostics as diag
+
+    raw = {
+        "options": {
+            "symptom_hidden": ["headache", "nausea"],
+            "symptom_favorites": ["fever"],
+        }
+    }
+
+    result = diag.redact_diagnostics(raw)
+
+    options = result.get("options", {})
+    for key in ("symptom_hidden", "symptom_favorites"):
+        assert not isinstance(options.get(key), list), f"{key} darf keine Liste bleiben"

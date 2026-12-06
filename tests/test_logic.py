@@ -2969,3 +2969,71 @@ def test_req_hom_136_symptom_active_tolerates_small_clock_drift():
     ]
 
     assert [item["key"] for item in logic.symptom_active(entries, now)] == ["pain"]
+
+
+# --- REQ-HOM-136: Katalog-Kuration je Person --------------------------------
+
+
+def test_req_hom_136_normalize_symptom_hidden_keeps_known_keys_in_catalog_order():
+    """[REQ-HOM-136] Unbekannte/entfernte Keys fallen weg, Reihenfolge ist stabil."""
+    hidden = logic.normalize_symptom_hidden(["pain", "gibtsnicht", "headache", "pain"])
+
+    # Katalog-Reihenfolge, nicht Eingabe-Reihenfolge; Duplikate und Unbekanntes raus.
+    assert hidden == ["headache", "pain"]
+
+
+def test_req_hom_136_normalize_symptom_hidden_accepts_custom_symptoms():
+    """[REQ-HOM-136] Eigene Symptome sind ausblendbar wie Katalog-Einträge."""
+    custom = [{"name": "Tinnitus"}]
+
+    hidden = logic.normalize_symptom_hidden(["tinnitus"], custom)
+
+    assert hidden == ["tinnitus"]
+
+
+def test_req_hom_136_normalize_symptom_hidden_rejects_non_list():
+    """[REQ-HOM-136] Defensiv: alles außer einer Liste ergibt "nichts ausgeblendet"."""
+    assert logic.normalize_symptom_hidden(None) == []
+    assert logic.normalize_symptom_hidden("pain") == []
+    assert logic.normalize_symptom_hidden({"pain": True}) == []
+
+
+def test_req_hom_136_normalize_symptom_favorites_keeps_user_order():
+    """[REQ-HOM-136] Favoriten sind eine Priorisierung, keine Menge."""
+    favorites = logic.normalize_symptom_favorites(["fever", "headache", "fever", "nope"])
+
+    assert favorites == ["fever", "headache"]
+
+
+def test_req_hom_136_picker_options_puts_favorites_first_and_drops_hidden():
+    """[REQ-HOM-136] Auswahl-Sicht: Favoriten oben, Ausgeblendete raus."""
+    options = logic.symptom_picker_options(
+        hidden=["nausea"],
+        favorites=["fever"],
+    )
+
+    assert options[0] == "fever"
+    assert "nausea" not in options
+    assert "headache" in options
+    # Der Katalog bleibt vollständig abzüglich des einen ausgeblendeten Keys.
+    assert len(options) == len(logic.effective_symptoms()) - 1
+
+
+def test_req_hom_136_picker_options_ignores_hidden_favorite():
+    """[REQ-HOM-136] Ein ausgeblendeter Favorit taucht NICHT oben auf."""
+    options = logic.symptom_picker_options(hidden=["fever"], favorites=["fever"])
+
+    assert "fever" not in options
+    assert options[0] != "fever"
+
+
+def test_req_hom_136_hiding_does_not_break_resolution():
+    """[REQ-HOM-136] Ausblenden ist eine ANZEIGE-Regel, keine Auflösungs-Regel.
+
+    Ein ausgeblendetes Symptom muss weiter auflösbar bleiben: sonst verlören
+    vorhandene Verlaufs-Einträge ihren Namen und `add_symptom` aus einer
+    bestehenden Automatisierung würde brechen.
+    """
+    assert logic.resolve_symptom("headache") is not None
+    # `effective_symptoms` ignoriert die Kurations-Optionen bewusst.
+    assert "headache" in logic.effective_symptoms()

@@ -29,6 +29,8 @@ from .const import (
     OPTION_LAB_RETENTION_MONTHS,
     OPTION_SYMPTOM_ACTIVE_HOURS,
     OPTION_SYMPTOM_CUSTOM,
+    OPTION_SYMPTOM_FAVORITES,
+    OPTION_SYMPTOM_HIDDEN,
     OPTION_SYMPTOM_HIDE_DISCLAIMER,
 )
 from .store import HealthOMatStore
@@ -256,6 +258,10 @@ async def async_backup(
             OPTION_SYMPTOM_HIDE_DISCLAIMER: bool(
                 entry.options.get(OPTION_SYMPTOM_HIDE_DISCLAIMER, False)
             ),
+            # Katalog-Kuration (REQ-HOM-136): Sichtbarkeit/Favoriten sichern,
+            # damit ein Restore die Auswahl-Sicht der Person wiederherstellt.
+            OPTION_SYMPTOM_HIDDEN: list(entry.options.get(OPTION_SYMPTOM_HIDDEN, []) or []),
+            OPTION_SYMPTOM_FAVORITES: list(entry.options.get(OPTION_SYMPTOM_FAVORITES, []) or []),
         }
         for entry in hass.config_entries.async_entries(DOMAIN)
     }

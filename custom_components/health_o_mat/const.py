@@ -301,6 +301,12 @@ MAX_SYMPTOM_ACTIVE_HOURS = 72
 OPTION_SYMPTOM_CUSTOM = "symptom_custom"
 OPTION_SYMPTOM_ACTIVE_HOURS = "symptom_active_hours"
 OPTION_SYMPTOM_HIDE_DISCLAIMER = "symptom_hide_panel_disclaimer"
+# Per-person catalog curation (REQ-HOM-136): which catalog entries the picker
+# offers and which are pinned to the top. Both are DISPLAY-ONLY filters — a
+# hidden symptom stays resolvable, so existing history keeps its label and
+# existing automations calling `add_symptom` keep working.
+OPTION_SYMPTOM_HIDDEN = "symptom_hidden"
+OPTION_SYMPTOM_FAVORITES = "symptom_favorites"
 
 # --- Benachrichtigungen (REQ-HOM-118) ---------------------------------------
 # Options-Schlüssel der genesteten Erinnerungs-/Berichtsstrukturen. Beide

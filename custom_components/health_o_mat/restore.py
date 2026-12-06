@@ -49,6 +49,8 @@ from .const import (
     DOMAIN,
     OPTION_LAB_CUSTOM_MARKERS,
     OPTION_SYMPTOM_CUSTOM,
+    OPTION_SYMPTOM_FAVORITES,
+    OPTION_SYMPTOM_HIDDEN,
     STORE_SCHEMA_VERSION,
 )
 from .entity import signal_refresh
@@ -227,6 +229,9 @@ class RestorePlan:
     affected_targets: list[str] = field(default_factory=list, repr=False)
     lab_custom_markers_by_target: dict[str, list[dict]] = field(default_factory=dict, repr=False)
     symptom_custom_by_target: dict[str, list[dict]] = field(default_factory=dict, repr=False)
+    # Katalog-Kuration je Ziel-Entry (REQ-HOM-136): Anzeige-Präferenzen.
+    symptom_hidden_by_target: dict[str, list[str]] = field(default_factory=dict, repr=False)
+    symptom_favorites_by_target: dict[str, list[str]] = field(default_factory=dict, repr=False)
     archive_changed: bool = False
     has_changes: bool = False
 
@@ -401,6 +406,43 @@ def merge_symptom_custom(current: list[dict], incoming: list[dict]) -> list[dict
             merged.append(symptom)
             existing_keys.add(symptom["key"])
     return merged
+
+
+def _target_symptom_curation(plan: RestorePlan, target: str, source_options: Any) -> None:
+    """Katalog-Kuration eines Backups je Ziel-Person einsammeln (REQ-HOM-136).
+
+    Sichtbarkeit verbindet sich per UNION (mehr ausblenden ist die sichere
+    Richtung), Favoriten behalten die Reihenfolge des Backups und ergänzen
+    danach die bereits gesetzten.
+    """
+    if not isinstance(source_options, Mapping):
+        return
+    incoming_hidden = source_options.get(OPTION_SYMPTOM_HIDDEN) or []
+    incoming_favorites = source_options.get(OPTION_SYMPTOM_FAVORITES) or []
+    if not isinstance(incoming_hidden, list) or not isinstance(incoming_favorites, list):
+        return
+
+    # Lazy: no empty entry for a target whose backup carries no curation, so
+    # the apply step never rewrites options it has nothing to say about.
+    hidden = plan.symptom_hidden_by_target.get(target)
+    for key in incoming_hidden:
+        text = str(key).strip()
+        if not text:
+            continue
+        if hidden is None:
+            hidden = plan.symptom_hidden_by_target[target] = []
+        if text not in hidden:
+            hidden.append(text)
+
+    favorites = plan.symptom_favorites_by_target.get(target)
+    for key in incoming_favorites:
+        text = str(key).strip()
+        if not text:
+            continue
+        if favorites is None:
+            favorites = plan.symptom_favorites_by_target[target] = []
+        if text not in favorites:
+            favorites.append(text)
 
 
 def _target_symptom_custom(
@@ -837,6 +879,7 @@ def plan_restore(
                     else []
                 )
                 _target_symptom_custom(plan, target, incoming_symptoms, current_symptom_custom)
+                _target_symptom_curation(plan, target, source_options)
 
             archive_records: list[dict] = []
             if dataset not in ("wellbeing", "symptoms", "lab_values") and (
@@ -1141,6 +1184,39 @@ def _apply_symptom_custom_options(hass: HomeAssistant, plan: RestorePlan) -> Non
             continue
         target_options[OPTION_SYMPTOM_CUSTOM] = merged
         hass.config_entries.async_update_entry(target_entry, options=target_options)
+
+    # Katalog-Kuration (REQ-HOM-136): Anzeige-Präferenzen der Person mitnehmen.
+    # `hidden` unioniert, `favorites` behält die Backup-Reihenfolge.
+    from . import logic
+
+    curation_targets = set(plan.symptom_hidden_by_target) | set(plan.symptom_favorites_by_target)
+    for target_entry_id in curation_targets:
+        target_entry = hass.config_entries.async_get_entry(target_entry_id)
+        if target_entry is None:
+            continue
+        options = getattr(target_entry, "options", None)
+        target_options = dict(options) if isinstance(options, Mapping) else {}
+        changed = False
+        hidden = plan.symptom_hidden_by_target.get(target_entry_id)
+        if hidden is not None:
+            merged_hidden = logic.normalize_symptom_hidden(
+                list(target_options.get(OPTION_SYMPTOM_HIDDEN) or []) + hidden,
+                target_options.get(OPTION_SYMPTOM_CUSTOM),
+            )
+            if merged_hidden != list(target_options.get(OPTION_SYMPTOM_HIDDEN) or []):
+                target_options[OPTION_SYMPTOM_HIDDEN] = merged_hidden
+                changed = True
+        favorites = plan.symptom_favorites_by_target.get(target_entry_id)
+        if favorites is not None:
+            merged_favorites = logic.normalize_symptom_favorites(
+                list(target_options.get(OPTION_SYMPTOM_FAVORITES) or []) + favorites,
+                target_options.get(OPTION_SYMPTOM_CUSTOM),
+            )
+            if merged_favorites != list(target_options.get(OPTION_SYMPTOM_FAVORITES) or []):
+                target_options[OPTION_SYMPTOM_FAVORITES] = merged_favorites
+                changed = True
+        if changed:
+            hass.config_entries.async_update_entry(target_entry, options=target_options)
 
 
 def _apply_lab_custom_marker_options(hass: HomeAssistant, plan: RestorePlan) -> None:

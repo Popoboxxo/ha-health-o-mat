@@ -3567,3 +3567,22 @@ def test_req_hom_136_card_css_defines_symptom_classes():
 
     for selector in (".chip", ".row-values", ".symptom-active", ".row .muted"):
         assert selector in text, f"{selector} fehlt im Karten-CSS"
+
+
+def test_req_hom_136_card_symptom_catalog_honours_person_curation():
+    """[REQ-HOM-136] Die Karte bietet ausgeblendete Symptome nicht an."""
+    text = _card_source() if "_card_source" in globals() else None
+    if text is None:
+        from pathlib import Path
+
+        text = (
+            Path(__file__).resolve().parents[1]
+            / "custom_components/health_o_mat/www/health-o-mat-card.js"
+        ).read_text(encoding="utf-8")
+
+    start = text.index("_symptomCatalog() {")
+    end = text.index("\n  _symptomDraftKey()", start)
+    method = text[start:end]
+
+    assert "block.picker" in method
+    assert "entry.hidden !== true" in method

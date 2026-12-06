@@ -2139,10 +2139,23 @@ def test_get_settings_returns_options_in_options_flow_shape():
                     for key, marker in ws_api.logic.effective_lab_markers().items()
                 },
                 "lab_units": list(const.LAB_UNITS),
-                # REQ-HOM-136: Symptome (Custom normalisiert, Fenster, Disclaimer).
+                # REQ-HOM-136: Symptome (Custom normalisiert, Fenster, Disclaimer)
+                # plus die Katalog-Kuration (Sichtbarkeit/Favoriten).
                 "symptom_custom": [],
                 "symptom_active_hours": 12,
                 "symptom_hide_panel_disclaimer": False,
+                "symptom_hidden": [],
+                "symptom_favorites": [],
+                # Read-only Katalog für die Kurations-Tabelle der Admin-Maske.
+                "symptom_catalog": [
+                    {
+                        "key": key,
+                        "name": definition.get("name_de") or definition.get("name"),
+                        "name_de": definition.get("name_de") or definition.get("name"),
+                        "is_custom": bool(definition.get("is_custom")),
+                    }
+                    for key, definition in ws_api.logic.effective_symptoms().items()
+                ],
             },
         )
     ]
@@ -2381,10 +2394,13 @@ def test_set_settings_persists_via_async_update_entry_and_fires_listener():
         "lab_default_units_factory",
         "lab_allowed_units",
         "lab_units",
-        # REQ-HOM-136: Symptom-Einstellungen.
+        # REQ-HOM-136: Symptom-Einstellungen + Katalog-Kuration.
         "symptom_custom",
         "symptom_active_hours",
         "symptom_hide_panel_disclaimer",
+        "symptom_hidden",
+        "symptom_favorites",
+        "symptom_catalog",
     }
 
 
@@ -7507,3 +7523,85 @@ def test_req_hom_136_add_symptom_text_zero_ends_symptom():
     args, _kwargs = store.add_symptom.call_args
     assert args[2] == "headache"
     assert args[3] == 0
+
+
+# --- REQ-HOM-136: Katalog-Kuration (Sichtbarkeit/Favoriten) -----------------
+
+
+def test_req_hom_136_set_settings_persists_catalog_curation():
+    """[REQ-HOM-136] Ausblenden/Favoriten werden normalisiert persistiert."""
+    entry = _entry("e1")
+    hass = _settings_hass(entry)
+
+    asyncio.run(
+        ws_api.websocket_set_settings(
+            hass,
+            _admin_connection(),
+            _settings_msg(
+                ws_api.COMMAND_SET_SETTINGS,
+                entry_id="e1",
+                symptom_hidden=["nausea", "unbekannt"],
+                symptom_favorites=["fever", "headache"],
+            ),
+        )
+    )
+
+    options = entry.options
+    assert options["symptom_hidden"] == ["nausea"]
+    assert options["symptom_favorites"] == ["fever", "headache"]
+
+
+def test_req_hom_136_set_settings_rejects_non_list_curation():
+    """[REQ-HOM-136] Falscher Typ → invalid_setting statt stillem Durchreichen."""
+    entry = _entry("e1")
+    hass = _settings_hass(entry)
+    connection = _admin_connection()
+
+    asyncio.run(
+        ws_api.websocket_set_settings(
+            hass,
+            connection,
+            _settings_msg(ws_api.COMMAND_SET_SETTINGS, entry_id="e1", symptom_hidden="nausea"),
+        )
+    )
+
+    assert connection.errors
+    assert "symptom_hidden" not in entry.options
+
+
+def test_req_hom_136_panel_data_hides_from_picker_but_keeps_history_label():
+    """[REQ-HOM-136] Ausblenden entfernt aus dem Picker, NICHT aus dem Verlauf.
+
+    Das ist der Kern der Entscheidung "Anzeige-Regel, keine Auflösungs-Regel":
+    ein vorhandener Eintrag behält seinen Namen, sonst sähe der Verlauf nach
+    dem Ausblenden kaputt aus.
+    """
+    entry = _entry(
+        "e1",
+        options={
+            "symptom_hidden": ["headache"],
+            "symptom_favorites": ["fever"],
+        },
+    )
+    data = {
+        "symptom_entries": [
+            {
+                "id": "s1",
+                "ts": "2026-12-05T08:00:00+01:00",
+                "symptom_key": "headache",
+                "intensity": 7,
+            }
+        ]
+    }
+
+    block = ws_api._symptoms_block(entry, data, NOW)
+
+    assert "headache" not in block["picker"]
+    assert block["picker"][0] == "fever"
+    history = block["history"][0]
+    assert history["symptom_label"], "ausgeblendetes Symptom muss seinen Namen behalten"
+
+    hidden_entry = next(item for item in block["catalog"] if item["key"] == "headache")
+    assert hidden_entry["hidden"] is True
+    favorite_entry = next(item for item in block["catalog"] if item["key"] == "fever")
+    assert favorite_entry["favorite"] is True

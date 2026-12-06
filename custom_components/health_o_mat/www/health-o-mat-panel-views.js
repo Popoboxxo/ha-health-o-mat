@@ -50,7 +50,7 @@ import {
   wsErrorText,
   WS,
   errMsg,
-} from "./health-o-mat-panel-base.js?v=0.24.1";
+} from "./health-o-mat-panel-base.js?v=0.24.2";
 
 /* ---- Overview (L2 start) ------------------------------------------------- */
 
@@ -978,13 +978,21 @@ export function symptomsTab(panel, data, entryId) {
   const windowHours = toNumber(symptoms.active_window_hours, 12);
   const disabled = panel._busy ? " disabled" : "";
 
-  const options = catalog
-    .map(
-      (entry) =>
-        `<option value="${escapeHtml(entry.key)}"${
-          entry.key === panel._symptomPickerValue(entryId) ? " selected" : ""
-        }>${escapeHtml(entry.name || entry.key)}</option>`
-    )
+  // Picker-Reihenfolge kommt vom Server: Favoriten zuerst, ausgeblendete
+  // Symptome fehlen. Der volle `catalog` bleibt für Verlauf/Labels da.
+  const pickerKeys = Array.isArray(symptoms.picker)
+    ? symptoms.picker
+    : catalog.filter((entry) => entry.hidden !== true).map((entry) => entry.key);
+  const byKey = new Map(catalog.map((entry) => [entry.key, entry]));
+  const options = pickerKeys
+    .filter((key) => byKey.has(key))
+    .map((key) => {
+      const entry = byKey.get(key);
+      const star = entry.favorite === true ? "\u2605 " : "";
+      return `<option value="${escapeHtml(key)}"${
+        key === panel._symptomPickerValue(entryId) ? " selected" : ""
+      }>${escapeHtml(star + (entry.name || key))}</option>`;
+    })
     .join("");
 
   const disclaimer =
@@ -997,7 +1005,7 @@ export function symptomsTab(panel, data, entryId) {
           )
         )}</div>`;
 
-  if (!catalog.length) {
+  if (!pickerKeys.length) {
     return `${disclaimer}${messageHtml(
       t("ui_panel_symptom_empty", "Noch kein Symptom erfasst."),
       false

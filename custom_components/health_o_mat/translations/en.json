@@ -1236,6 +1236,11 @@
     "ui_admin_symptom_custom_empty": "No custom symptoms yet.",
     "ui_admin_symptom_custom_icon": "Icon",
     "ui_admin_symptom_hide_disclaimer": "Hide the medical note in the symptom tab",
+    "ui_admin_symptom_curation": "Catalog per person",
+    "ui_admin_symptom_curation_hint": "Hiding removes a symptom from the picker only — existing entries and automations stay valid. Favorites are listed first.",
+    "ui_admin_symptom_curation_symptom": "Symptom",
+    "ui_admin_symptom_curation_hidden": "Hide",
+    "ui_admin_symptom_curation_favorite": "Favorite",
     "ui_panel_symptom_freetext_hint": "Or as free text",
     "ui_panel_symptom_freetext_placeholder": "e.g. headache 7",
     "ui_panel_symptom_freetext_submit": "Log"

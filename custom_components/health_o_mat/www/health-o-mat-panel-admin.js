@@ -31,7 +31,7 @@ import {
   personSlug,
   messageHtml,
   t,
-} from "./health-o-mat-panel-base.js?v=0.24.1";
+} from "./health-o-mat-panel-base.js?v=0.24.2";
 
 /* ---- Settings view ------------------------------------------------------- */
 
@@ -440,6 +440,52 @@ export function labCustomAltRowHtml(index, vocabulary, placeholder) {
  * (same working-copy pattern as `panel._quickDraft`); collected back into the
  * settings payload by the entry module. */
 /* Eigene Symptome: Liste + Hinzufügen-Formular (REQ-HOM-136). */
+function symptomCurationList(settings) {
+  // Katalog-Kuration (REQ-HOM-136). "Ausblenden" entfernt ein Symptom nur aus
+  // der AUSWAHL — vorhandene Einträge behalten ihren Namen und `add_symptom`
+  // bleibt für Automationen erlaubt.
+  const catalog = Array.isArray(settings && settings.symptom_catalog)
+    ? settings.symptom_catalog
+    : [];
+  if (!catalog.length) return "";
+  const hidden = new Set(
+    Array.isArray(settings && settings.symptom_hidden) ? settings.symptom_hidden : []
+  );
+  const favorites = new Set(
+    Array.isArray(settings && settings.symptom_favorites) ? settings.symptom_favorites : []
+  );
+  const rows = catalog
+    .map(
+      (entry) => `<tr>
+        <td>${escapeHtml(entry.name_de || entry.name || entry.key)}${
+          entry.is_custom ? " *" : ""
+        }</td>
+        <td><input type="checkbox" data-action="symptom-curate" data-curate="hidden"
+          data-key="${escapeHtml(entry.key)}"${hidden.has(entry.key) ? " checked" : ""} /></td>
+        <td><input type="checkbox" data-action="symptom-curate" data-curate="favorite"
+          data-key="${escapeHtml(entry.key)}"${favorites.has(entry.key) ? " checked" : ""} /></td>
+      </tr>`
+    )
+    .join("");
+  return `<div class="card-title">${escapeHtml(
+    t("ui_admin_symptom_curation", "Katalog je Person")
+  )}</div>
+      <div class="muted">${escapeHtml(
+        t(
+          "ui_admin_symptom_curation_hint",
+          "Ausblenden nimmt ein Symptom nur aus der Auswahl — vorhandene Einträge und Automatisierungen bleiben gültig. Favoriten stehen in der Auswahl oben."
+        )
+      )}</div>
+      <table class="data-table">
+        <thead><tr>
+          <th>${escapeHtml(t("ui_admin_symptom_curation_symptom", "Symptom"))}</th>
+          <th>${escapeHtml(t("ui_admin_symptom_curation_hidden", "Ausblenden"))}</th>
+          <th>${escapeHtml(t("ui_admin_symptom_curation_favorite", "Favorit"))}</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+}
+
 function symptomCustomList(settings) {
   const custom = Array.isArray(settings && settings.symptom_custom)
     ? settings.symptom_custom
@@ -751,6 +797,7 @@ export function labSettingsSection(panel, settings, entryId) {
         )}</button>
       </div>
       ${symptomCustomList(s)}
+      ${symptomCurationList(s)}
     </div>
 
     <div class="card">

@@ -60,6 +60,8 @@ from .const import (
     OPTION_LAB_REF_OVERRIDES,
     OPTION_LAB_RETENTION_MONTHS,
     OPTION_SYMPTOM_CUSTOM,
+    OPTION_SYMPTOM_FAVORITES,
+    OPTION_SYMPTOM_HIDDEN,
     STORE_SCHEMA_VERSION,
 )
 
@@ -106,8 +108,13 @@ _LAB_OPTION_KEYS = frozenset(
         OPTION_LAB_HIDE_PANEL_DISCLAIMER,
         OPTION_LAB_RETENTION_MONTHS,
         # Eigene Symptome tragen frei wählbare Namen (potenziell Diagnosen) —
-        # deshalb ebenfalls count-only (REQ-HOM-136).
+        # deshalb ebenfalls count-only (REQ-HOM-136). Sichtbarkeit und
+        # Favoriten bestehen nur aus Katalog-Keys, verraten aber, welche
+        # Symptome die Person ausblendet — gesundheitsbezogen, also ebenfalls
+        # count-only.
         OPTION_SYMPTOM_CUSTOM,
+        OPTION_SYMPTOM_HIDDEN,
+        OPTION_SYMPTOM_FAVORITES,
     }
 )
 
