@@ -16,7 +16,8 @@ dokumentiert und sind idempotent.
 | Schritt | Vorher | Jetzt |
 |---|---|---|
 | Recorder-Statistik-Migration | awaited, pro Entry | Hintergrund-Task pro Entry |
-| WS-API + Frontend-Registrierung | awaited, pro Entry | domain-weit einmal, im Hintergrund |
+| WS-API + statischer Pfad | awaited, pro Entry | domain-weit einmal, im Setup (billig, reihenfolgekritisch) |
+| Lovelace-Card-Ressourcen | awaited, pro Entry | domain-weit einmal, im Hintergrund |
 | Retention (Getränke/BD/Labor) | Store-Schreibzugriff pro Entry im Setup | nach dem Start, danach alle 24 h |
 | Reminder-/Bericht-Timer | awaited im Setup | nach dem Start (`async_at_started`) |
 
@@ -30,10 +31,12 @@ sind mit `try/except` gekapselt und idempotent).
 direkt ausgeführt, danach im 24-h-Takt. Ein Neustart räumt also weiterhin
 sofort auf, statt bis zum ersten Tick zu warten.
 
-**Warum das Panel im Setup bleibt:** `async_apply_panel_state` liest nur
-lokalen Zustand und ist billig. Ein kurzes Fenster ohne Panel nach einem
-Neustart würde außerdem einen Reload im falschen Moment einladen, das Panel
-abzumelden — das ist ein schlechterer Tausch als die paar Millisekunden.
+**Warum statischer Pfad und Panel im Setup bleiben:** beide sind reine
+In-Memory-Arbeit. Wichtiger: `PANEL_MODULE_URL` zeigt auf den statischen
+Pfad. Läuft dessen Registrierung im Hintergrund, gibt es ein Fenster, in dem
+die Sidebar das Panel bereits anbietet, die JS-Datei aber noch 404 liefert.
+Ein Test sichert diese Reihenfolge ab. Ein kurzes Fenster ohne Panel würde
+außerdem einen Reload im falschen Moment einladen, das Panel abzumelden.
 
 ## Verifikation
 

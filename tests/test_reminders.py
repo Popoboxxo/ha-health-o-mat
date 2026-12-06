@@ -657,7 +657,8 @@ def test_setup_entry_sets_up_reminders(monkeypatch):
     monkeypatch.setattr(init, "DataUpdateCoordinator", _Coordinator)
     monkeypatch.setattr(init, "_async_migrate_recorder_statistics", _async_noop)
     monkeypatch.setattr(init, "_register_services", lambda hass: None)
-    monkeypatch.setattr(init, "_async_setup_frontend_layer", _async_noop)
+    monkeypatch.setattr(init, "_async_register_ws_and_static_layer", _async_noop)
+    monkeypatch.setattr(init, "async_register_card_resources", _async_noop)
     monkeypatch.setattr(init, "_async_apply_panel_layer", _async_noop)
     monkeypatch.setattr(init, "_apply_retention", _async_noop)
     monkeypatch.setattr(init, "async_at_started", _at_started)
@@ -823,10 +824,24 @@ def test_req_hom_137_statistics_migration_runs_as_background_task(monkeypatch):
 def test_req_hom_137_frontend_layer_is_registered_once_for_the_domain(monkeypatch):
     """[REQ-HOM-137] Der UI-Layer ist domain-weit EINMAL, nicht pro Entry.
 
-    Beide Funktionen sind intern idempotent, aber der `await` kostete bei jedem
-    weiteren Entry Setup-Zeit.
+    Zwei Teile mit unterschiedlichen Kosten: WS-API + statischer Pfad sind
+    in-memory und laufen im Setup (das Panel verweist darauf), die teuren
+    Lovelace-Ressourcen im Hintergrund. Beide dürfen nur EINMAL laufen.
     """
     init, hass, entry, store, events, started = _setup_entry_harness(monkeypatch)
+
+    sync_calls: list[str] = []
+
+    async def _ws_static(hass_):
+        sync_calls.append("ws+static")
+
+    backgrounds: list[str] = []
+
+    async def _cards(hass_):
+        backgrounds.append("cards")
+
+    monkeypatch.setattr(init, "_async_register_ws_and_static_layer", _ws_static)
+    monkeypatch.setattr(init, "async_register_card_resources", _cards)
 
     _run(init.async_setup_entry(hass, entry))
     second_entry = _entry("e2")
@@ -835,8 +850,9 @@ def test_req_hom_137_frontend_layer_is_registered_once_for_the_domain(monkeypatc
     second_entry.async_create_background_task = MagicMock()
     _run(init.async_setup_entry(hass, second_entry))
 
-    layer_tasks = [e for e in events if e.endswith("frontend layer")]
-    assert len(layer_tasks) == 1, f"UI-Layer mehrfach registriert: {layer_tasks}"
+    assert sync_calls == ["ws+static"], f"WS-/Static-Layer mehrfach: {sync_calls}"
+    card_tasks = [e for e in events if e.endswith("card resources")]
+    assert len(card_tasks) == 1, f"Card-Ressourcen mehrfach: {card_tasks}"
 
 
 def test_req_hom_137_retention_is_not_run_in_the_setup_path(monkeypatch):
@@ -883,3 +899,29 @@ def test_req_hom_137_frontend_marker_is_cleared_when_the_last_entry_unloads(monk
     assert _run(init.async_unload_entry(hass, entry)) is True
 
     assert init._FRONTEND_LAYER_MARKER not in shared
+
+
+def test_req_hom_137_static_path_is_registered_before_the_panel(monkeypatch):
+    """[REQ-HOM-137] Der statische Pfad steht, BEVOR das Panel registriert wird.
+
+    `PANEL_MODULE_URL` zeigt auf `/health_o_mat/health-o-mat-panel.js`. Wird die
+    Route erst im Hintergrund registriert, gibt es ein Fenster, in dem die
+    Sidebar das Panel schon anbietet, die Datei aber 404 liefert. Deshalb bleibt
+    der statische Pfad im Setup-Pfad (er ist reine In-Memory-Router-Arbeit) und
+    nur die teuren Lovelace-Ressourcen wandern in den Hintergrund.
+    """
+    init, hass, entry, store, events, started = _setup_entry_harness(monkeypatch)
+    order: list[str] = []
+
+    async def _ws_static(hass_):
+        order.append("static+ws")
+
+    async def _panel(hass_, exclude_entry_id=None):
+        order.append("panel")
+
+    monkeypatch.setattr(init, "_async_register_ws_and_static_layer", _ws_static)
+    monkeypatch.setattr(init, "_async_apply_panel_layer", _panel)
+
+    _run(init.async_setup_entry(hass, entry))
+
+    assert order == ["static+ws", "panel"], f"falsche Reihenfolge: {order}"

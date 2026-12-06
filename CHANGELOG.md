@@ -18,16 +18,18 @@ All notable changes to HA Health-O-Mat are documented here. The format follows
   | Step | Before | Now |
   |---|---|---|
   | Recorder statistics migration | awaited per entry | background task per entry |
-  | WS-API + frontend registration | awaited per entry | once per domain, background |
+  | WS-API + static path | awaited per entry | once per domain, in setup (cheap, order-critical) |
+  | Lovelace card resources | awaited per entry | once per domain, background |
   | Retention (drinks/BP/lab) | awaited store write per entry | after start, then every 24 h |
   | Reminder/report timers | awaited in setup | after start (`async_at_started`) |
 
-  Nothing becomes less reliable: all four steps were already documented as
+  Nothing becomes less reliable: all steps were already documented as
   "never setup-critical" and are idempotent. Retention still runs once
   immediately after startup, so a restart does not wait for the first daily
-  tick. The panel decision stays in the setup path on purpose — it only reads
-  local state, and a short window without the panel after a restart would
-  invite a reload to unregister it.
+  tick. The static path and the panel decision stay in the setup path on
+  purpose: both are in-memory, and `PANEL_MODULE_URL` points at the static
+  path — registering it in the background would let the sidebar offer a panel
+  whose JS still answers 404. A test guards that order.
 
 ## [0.24.3] — 2026-12-06
 

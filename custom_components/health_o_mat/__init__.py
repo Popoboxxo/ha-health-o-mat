@@ -47,7 +47,11 @@ from .const import (
     WELLBEING_STATES,
 )
 from .entity import effective_person, signal_refresh
-from .frontend import async_setup_frontend, async_unregister_frontend
+from .frontend import (
+    async_register_card_resources,
+    async_register_static_path,
+    async_unregister_frontend,
+)
 from .migration import (
     MIGRATION_ABORTED_REASON,
     NON_BLOCKING_SKIP_REASONS,
@@ -605,23 +609,31 @@ async def async_setup_entry(hass: HomeAssistant, entry: HealthOMatConfigEntry) -
     #     nur einmal nötig ist.
     _register_services(hass)
     _apply_options(hass, entry)
-    # Opt-in-Sidebar-Panel (L2) erst NACH der Options-Auswertung anwenden.
-    # Bewusst noch im Setup: `async_apply_panel_state` ist idempotent und liest
-    # nur; die Sichtbarkeit des Panels darf nicht von einem Hintergrund-Task
-    # abhängen (sonst fehlt es nach einem Neustart kurzzeitig und ein Reload
-    # im falschen Moment meldet es ab).
-    await _async_apply_panel_layer(hass)
     entry.async_on_unload(entry.add_update_listener(_options_updated))
 
-    # Domain-weit EINMAL, nicht pro Entry: WS-API + Frontend registrieren.
+    # Domain-weit EINMAL, nicht pro Entry — und in zwei Teilen mit sehr
+    # unterschiedlichen Kosten (REQ-HOM-137):
+    #
+    #   1. WS-API + statischer Pfad: reine In-Memory-Registrierung. MUSS im
+    #      Setup-Pfad bleiben, weil das Panel darauf verweist (sonst bietet die
+    #      Sidebar ein Panel an, dessen JS noch 404 liefert).
+    #   2. Lovelace-Ressourcen: sprechen den Ressourcen-Storage (ggf. I/O) —
+    #      der teure Teil, läuft im Hintergrund.
     shared_layer = hass.data[DOMAIN]["shared"]
     if not shared_layer.get(_FRONTEND_LAYER_MARKER):
         shared_layer[_FRONTEND_LAYER_MARKER] = True
+        await _async_register_ws_and_static_layer(hass)
+        # Das Panel MUSS nach dem statischen Pfad kommen (`PANEL_MODULE_URL`
+        # zeigt dorthin). Beides bleibt im Setup-Pfad: die Route ist billige
+        # In-Memory-Arbeit, die Panel-Entscheidung liest nur lokalen Zustand.
+        await _async_apply_panel_layer(hass)
         # `async_create_background_task` ist an den Entry-Lifecycle gebunden:
         # es blockiert den Start nicht und wird beim Unload abgebrochen. Kein
         # zusätzliches `async_on_unload` (das erwartet ein Callable).
         entry.async_create_background_task(
-            hass, _async_setup_frontend_layer(hass), "health_o_mat frontend layer"
+            hass,
+            async_register_card_resources(hass),
+            "health_o_mat card resources",
         )
 
     # Statistik-Migration: Recorder-DB-Zugriff. Die Entity-IDs stehen erst nach
@@ -1146,20 +1158,19 @@ def get_runtime_data(hass: HomeAssistant, call: ServiceCall):
     raise errors.validation_error("person_not_found")
 
 
-async def _async_setup_frontend_layer(hass: HomeAssistant) -> None:
-    """Card (Frontend) + WS-API einmalig für die ganze Domain registrieren.
+async def _async_register_ws_and_static_layer(hass: HomeAssistant) -> None:
+    """WS-API + statischer Pfad registrieren — billig, aber reihenfolgekritisch.
 
-    Wird von JEDEM Entry-Setup aufgerufen; beide Funktionen sind intern
-    idempotent (Marker im Shared-Bereich), es entsteht also keine
-    Doppel-Registrierung über mehrere Entries. Der Guard hier ist die zweite
-    Verteidigungslinie: die UI-Ebene ist ein Zusatz zur Entity-Ebene und darf
-    ein Entity-Setup nie zum Scheitern bringen.
+    Beides ist reine In-Memory-Registrierung (Kommandos bzw. aiohttp-Route) und
+    MUSS vor dem Panel stehen: `PANEL_MODULE_URL` zeigt auf den statischen Pfad.
+    Die teure Card-Ressourcen-Registrierung läuft separat im Hintergrund
+    (REQ-HOM-137).
     """
     try:
         await async_register_ws_api(hass)
-        await async_setup_frontend(hass)
+        await async_register_static_path(hass)
     except Exception:  # noqa: BLE001 - UI-Ebene ist nie setup-kritisch
-        _LOGGER.exception("Health-O-Mat: Frontend-/WS-Ebene nicht registrierbar")
+        _LOGGER.exception("Health-O-Mat: WS-/Frontend-Ebene nicht registrierbar")
 
 
 async def _async_apply_panel_layer(
