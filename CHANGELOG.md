@@ -5,6 +5,18 @@ All notable changes to HA Health-O-Mat are documented here. The format follows
 [Semantic Versioning](https://semver.org/). Older releases are available on the
 [GitHub releases page](https://github.com/Popoboxxo/ha-health-o-mat/releases).
 
+## [0.25.1] — 2026-12-06
+
+### Fixed
+
+- **The panel could be offered before its JavaScript file existed.** 0.25.0
+  moved the whole frontend layer into a background task, but `PANEL_MODULE_URL`
+  points at the static path — so the sidebar could offer the panel while
+  `/health_o_mat/…` still answered 404. The layer is now split by cost: the
+  WS API and the static route (pure in-memory registration) stay in the setup
+  path *before* the panel, and only the Lovelace card resources (which touch
+  the resource storage) run in the background. A test pins the order.
+
 ## [0.25.0] — 2026-12-06
 
 ### Changed
