@@ -5,6 +5,26 @@ All notable changes to HA Health-O-Mat are documented here. The format follows
 [Semantic Versioning](https://semver.org/). Older releases are available on the
 [GitHub releases page](https://github.com/Popoboxxo/ha-health-o-mat/releases).
 
+## [0.24.3] — 2026-12-06
+
+### Fixed
+
+- **The symptom picker could report a value it did not offer.** Home Assistant
+  requires `current_option` to be one of `options`. The stored symptom was
+  resolved against the full catalog while `options` was the curated view, so
+  hiding a symptom made the select report an option it no longer offered.
+  `current_option` now resolves against the offered view and falls back to the
+  first visible entry.
+- **Hiding every symptom no longer leaves an unusable select.** An empty
+  option list is not operable and makes `current_option` invalid by
+  definition; the picker falls back to the full catalog in that case.
+
+### Changed
+
+- **Two catalog icons were duplicates** and are now distinct: `cough`
+  (`mdi:weather-windy`, was shared with `sore_throat`) and `itching`
+  (`mdi:gesture-tap`, was shared with `rash`). A test now guards uniqueness.
+
 ## [0.24.2] — 2026-12-06
 
 ### Added

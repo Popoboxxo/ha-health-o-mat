@@ -3037,3 +3037,15 @@ def test_req_hom_136_hiding_does_not_break_resolution():
     assert logic.resolve_symptom("headache") is not None
     # `effective_symptoms` ignoriert die Kurations-Optionen bewusst.
     assert "headache" in logic.effective_symptoms()
+
+
+def test_req_hom_136_symptom_catalog_icons_are_unique():
+    """[REQ-HOM-136] Jedes Symptom hat ein eigenes Icon.
+
+    Zwei Einträge mit demselben Icon sind in Auswahl und Karte kaum zu
+    unterscheiden (beobachtet: sore_throat/cough und rash/itching).
+    """
+    icons = [definition["icon"] for definition in logic.effective_symptoms().values()]
+
+    duplicates = {icon for icon in icons if icons.count(icon) > 1}
+    assert not duplicates, f"doppelte Icons: {sorted(duplicates)}"

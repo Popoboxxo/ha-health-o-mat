@@ -233,6 +233,8 @@ SYMPTOMS: list[dict] = [
         "key": "sore_throat",
         "name_de": "Halsschmerzen",
         "name_en": "Sore throat",
+        # Distinct from `cough`: two catalog entries with the same icon are
+        # hard to tell apart in the picker (and the card renders the icon).
         "icon": "mdi:account-voice",
         "aliases": ["Halsschmerz"],
     },
@@ -240,7 +242,7 @@ SYMPTOMS: list[dict] = [
         "key": "cough",
         "name_de": "Husten",
         "name_en": "Cough",
-        "icon": "mdi:account-voice",
+        "icon": "mdi:weather-windy",
         "aliases": [],
     },
     {
@@ -254,7 +256,7 @@ SYMPTOMS: list[dict] = [
         "key": "itching",
         "name_de": "Juckreiz",
         "name_en": "Itching",
-        "icon": "mdi:hand-back-left",
+        "icon": "mdi:gesture-tap",
         "aliases": ["Jucken"],
     },
     {
