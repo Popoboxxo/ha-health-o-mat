@@ -50,7 +50,7 @@ import {
   wsErrorText,
   WS,
   errMsg,
-} from "./health-o-mat-panel-base.js?v=0.25.1";
+} from "./health-o-mat-panel-base.js?v=0.26.0";
 
 /* ---- Overview (L2 start) ------------------------------------------------- */
 
