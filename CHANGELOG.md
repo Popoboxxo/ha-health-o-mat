@@ -5,6 +5,29 @@ All notable changes to HA Health-O-Mat are documented here. The format follows
 [Semantic Versioning](https://semver.org/). Older releases are available on the
 [GitHub releases page](https://github.com/Popoboxxo/ha-health-o-mat/releases).
 
+## [0.26.1] — 2026-12-06
+
+### Added
+
+- **Release notes for 0.23.0** (`docs/RELEASE-NOTES-0.23.0.md`), adopted from
+  the long-open PR #94 after verifying them against the `v0.23.0` tag (41 lab
+  markers, `get_lab_value` present). The rest of that PR is obsolete — it would
+  have written `manifest.version` back to 0.23.1 over five later releases.
+
+### Changed
+
+- **`0.23.1` is marked as never released.** It was documented as a fix for the
+  0.23.0 cache buster but never tagged or published; the fix shipped in 0.24.0.
+  Its release notes pointed users at a version HACS could never install.
+- The 0.23.0 notes now point at `0.24.0` instead of the non-existent `0.23.1`.
+
+### Added (guards)
+
+- `tests/test_release_docs.py` fails when a `CHANGELOG.md` version has no tag
+  and is not explicitly marked as unreleased, or when a documented release has
+  no `docs/RELEASE-NOTES-<version>.md`. Verified by removing the marker: the
+  guard goes red.
+
 ## [0.26.0] — 2026-12-06
 
 ### Added
@@ -175,13 +198,19 @@ All notable changes to HA Health-O-Mat are documented here. The format follows
 - **Restart Home Assistant after the update** so the cached frontend modules are
   reloaded (cache buster, `PANEL_VERSION` and `CARD_VERSION` are on `0.24.0`).
 
-## [0.23.1] — 2026-12-05
+## [0.23.1] — nie veröffentlicht
 
-### Fixed
+> **Historischer Eintrag, kein Release.** Geplant als Fix für den stale
+> Cache-Buster aus 0.23.0, aber nie getaggt und nie als GitHub-Release
+> veröffentlicht; der Fix ging mit **0.24.0** raus. Weder Tag noch Release
+> `v0.23.1` existieren. Eintrag bleibt nur als Historie stehen — HACS verteilt
+> ausschließlich echte Releases, es gibt also nichts zu installieren.
+
+### Fixed (in 0.24.0 ausgeliefert)
 
 - **Frontend cache buster was stale on 0.23.0:** `?v=`, `PANEL_VERSION` and
   `CARD_VERSION` still said `0.22.1` while `manifest.version` was `0.23.0`, so
-  browsers kept serving the cached modules. Everything is on `0.23.1` now.
+  browsers kept serving the cached modules. Fixed in 0.24.0.
 
 ## [0.23.0] — 2026-11-20
 
