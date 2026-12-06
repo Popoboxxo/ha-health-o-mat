@@ -1012,6 +1012,22 @@ def test_req_hom_123_hybrid_button_prefills_visible_markers(
     )
 
 
+def _mirrors(entity: dict, expected: float) -> bool:
+    """True when a lab sensor state carries exactly `expected`.
+
+    Defensive against HA's float formatting: compares the parsed number, not
+    the string, and treats unknown/unavailable/None as "not yet".
+    """
+    state = (entity or {}).get("state") or {}
+    raw = state.get("state")
+    if raw in (None, "unknown", "unavailable"):
+        return False
+    try:
+        return float(raw) == float(expected)
+    except (TypeError, ValueError):
+        return False
+
+
 def test_req_hom_123_lab_report_dialog_writes_and_rejects_duplicates(
     logged_in_page, hass_base_url, hass_bearer_token, panel_person
 ):
@@ -1055,22 +1071,22 @@ def test_req_hom_123_lab_report_dialog_writes_and_rejects_duplicates(
     )
 
     # The sensor layer must follow the batch write, not just the panel payload.
+    # Wait for THIS value, not for "any value": a sensor that already carries a
+    # reading from an earlier test/run is `available` immediately, so an
+    # availability-only condition returns the OLD value and the assertion fails
+    # against a correct write. (Observed in CI after the setup was decoupled
+    # from the bootstrap: the refresh lands slightly later, the stale state was
+    # observed first.)
     alt_entity = _wait_for(
         lambda: _lab_entity(hass_base_url, hass_bearer_token, entry_id, CATALOG_MARKER),
-        lambda value: (
-            value["state"] is not None
-            and value["state"].get("state") not in (None, "unknown", "unavailable")
-        ),
-        "the ALT lab sensor to mirror the batch write",
+        lambda value: _mirrors(value, alt_value),
+        f"the ALT lab sensor to mirror the batch write ({alt_value})",
     )
     assert float(alt_entity["state"]["state"]) == alt_value
     crp_entity = _wait_for(
         lambda: _lab_entity(hass_base_url, hass_bearer_token, entry_id, "crp"),
-        lambda value: (
-            value["state"] is not None
-            and value["state"].get("state") not in (None, "unknown", "unavailable")
-        ),
-        "the CRP lab sensor to mirror the batch write",
+        lambda value: _mirrors(value, crp_value),
+        f"the CRP lab sensor to mirror the batch write ({crp_value})",
     )
     assert float(crp_entity["state"]["state"]) == crp_value
 
@@ -1386,10 +1402,7 @@ def test_req_hom_134_default_unit_display_and_canonical_sensor(
     # 5. Nr.2: the entity layer stays canonical (state + native unit).
     entity = _wait_for(
         lambda: _lab_entity(hass_base_url, hass_bearer_token, entry_id, CREATININE),
-        lambda value: (
-            value["state"] is not None
-            and value["state"].get("state") not in (None, "unknown", "unavailable")
-        ),
+        lambda value: _mirrors(value, CREATININE_LOW_CANONICAL),
         "the creatinine sensor to mirror the UI write",
     )
     assert float(entity["state"]["state"]) == pytest.approx(CREATININE_LOW_CANONICAL, abs=1e-6), (
